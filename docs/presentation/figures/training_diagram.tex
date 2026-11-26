@@ -1,0 +1,169 @@
+% EQRN training, step by step: six panels in two rows (threshold model in blue, tail model in orange,
+% prediction in green). Included from presentation.tex with \input. Needs the colours accblue, accorange,
+% softgrey, ink, the macros \bx and \P, and the TikZ libraries arrows.meta and calc.
+% The scatter plots are schematic: y = s(x) * Exp(1) with s(x) = 0.3 + 0.7x, drawn with a fixed seed.
+\begin{tikzpicture}[
+    panel/.style={draw=#1, line width=0.9pt, rounded corners=4pt, fill=white},
+    num/.style={circle, fill=#1, text=white, inner sep=0pt, minimum size=4.2mm, font=\scriptsize\bfseries},
+    ptitle/.style={anchor=west, font=\footnotesize\bfseries, text=ink},
+    ptext/.style={anchor=north west, text width=4.15cm, font=\scriptsize, align=left, text=ink,
+      execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000},
+      inner sep=0pt},
+    flow/.style={-{Stealth[length=2.4mm]}, line width=1.1pt, ink!60},
+    axis/.style={-{Stealth[length=1.2mm]}, softgrey, thin},
+  ]
+  \def\W{4.6}\def\H{3.62}
+  \def\gx{0.42}\def\gy{0.62}
+  \colorlet{predgreen}{green!45!black}
+
+  % ---------------------------------------------------------------- panel frames and headers
+  \foreach \k/\col/\row/\c/\ttl in {
+      1/accblue/0/0/{Pick a level $\tau_0$},
+      2/accblue/0/1/{Fit the threshold},
+      3/accblue/0/2/{Split on the threshold},
+      4/accorange/1/0/{Assume a GPD tail},
+      5/accorange/1/1/{Train the network},
+      6/predgreen/1/2/{Predict}} {
+    \begin{scope}[shift={({\c*(\W+\gx)}, {-\row*(\H+\gy)})}]
+      \draw[panel=\col] (0,0) rectangle (\W,-\H);
+      \node[num=\col] at (0.32,-0.3) {\k};
+      \node[ptitle] at (0.55,-0.3) {\ttl};
+      \coordinate (P\k-nw) at (0,0);
+      \coordinate (P\k-e) at (\W,-\H/2);
+      \coordinate (P\k-w) at (0,-\H/2);
+      \coordinate (P\k-s) at (\W/2,-\H);
+      \coordinate (P\k-n) at (\W/2,0);
+    \end{scope}
+  }
+
+  % plot area inside a panel: x from 0.35 to 4.25, y from -2.12 (bottom) to -0.65 (top)
+  \def\px#1{0.35+3.9*(#1)}        % covariate x in [0,1] -> panel coordinate
+  \def\pyb{-2.12}
+
+  % ---------------------------------------------------------------- 1: pick tau_0 on the distribution of Y
+  \begin{scope}[shift={(P1-nw)}]
+    % density f(y) = y exp(-y); its 0.8-quantile is y = 2.994
+    \fill[softgrey!25] (0.35,\pyb) -- plot[domain=0:2.994, samples=40] ({0.35+0.55*\x}, {\pyb+3.9*\x*exp(-\x)})
+      -- ({0.35+0.55*2.994},\pyb) -- cycle;
+    \fill[accorange!35] ({0.35+0.55*2.994},\pyb) -- plot[domain=2.994:7, samples=40]
+      ({0.35+0.55*\x}, {\pyb+3.9*\x*exp(-\x)}) -- ({0.35+0.55*7},\pyb) -- cycle;
+    \draw[ink, thick] plot[domain=0:7, samples=60] ({0.35+0.55*\x}, {\pyb+3.9*\x*exp(-\x)});
+    \draw[axis] (0.3,\pyb) -- (4.3,\pyb) node[above left=-1pt, font=\tiny] {$y$};
+    \draw[accblue, thick, dashed] ({0.35+0.55*2.994},\pyb) -- ({0.35+0.55*2.994},-0.75)
+      node[above, font=\scriptsize, text=accblue, inner sep=1pt] {$\tau_0$};
+    \node[font=\scriptsize\bfseries, text=softgrey] at (1.15,-1.8) {80\%};
+    \node[font=\scriptsize\bfseries, text=accorange] at (3.2,-1.45) {20\%};
+    \node[ptext] at (0.25,-2.3) {e.g.\ $\tau_0 = 0.8$: the top 20\% of days is the \emph{tail}.};
+  \end{scope}
+
+  % ---------------------------------------------------------------- 2: quantile regression gives the threshold
+  \begin{scope}[shift={(P2-nw)}]
+    \begin{scope}
+      \clip (0.3,\pyb-0.05) rectangle (4.3,-0.62);
+      \pgfmathsetseed{11}
+      \foreach \i in {1,...,110} {
+        \pgfmathsetmacro\xx{rnd}
+        \pgfmathsetmacro\yy{(0.3+0.7*\xx)*(-ln(0.002+0.998*rnd))}
+        \fill[softgrey!70] ({\px{\xx}}, {\pyb+0.34*\yy}) circle (0.7pt);
+      }
+      \draw[accblue, line width=1.4pt] plot[domain=0:1, samples=20] ({\px{\x}}, {\pyb+0.34*(0.3+0.7*\x)*1.609});
+    \end{scope}
+    \draw[axis] (0.3,\pyb) -- (4.3,\pyb) node[above left=-1pt, font=\tiny] {$\bx$};
+    \node[font=\scriptsize, text=accblue, anchor=south west, fill=white, inner sep=1pt, fill opacity=0.85,
+      text opacity=1] at (0.4,-0.85) {$\hat Q_{\bx}(\tau_0)$};
+    \node[ptext] at (0.25,-2.3) {Quantile regression at $\tau_0$, on \textbf{all} data.
+      Any model works: RF, XGBoost, NN.};
+  \end{scope}
+
+  % ---------------------------------------------------------------- 3: split into below / exceedances
+  \begin{scope}[shift={(P3-nw)}]
+    \begin{scope}
+      \clip (0.3,\pyb-0.05) rectangle (4.3,-0.62);
+      \pgfmathsetseed{11}
+      \foreach \i in {1,...,110} {
+        \pgfmathsetmacro\xx{rnd}
+        \pgfmathsetmacro\ee{-ln(0.002+0.998*rnd)}
+        \pgfmathsetmacro\yy{(0.3+0.7*\xx)*\ee}
+        \pgfmathsetmacro\uu{(0.3+0.7*\xx)*1.609}
+        \pgfmathtruncatemacro\above{\ee > 1.609}
+        \ifnum\above=1
+          \draw[accorange, line width=0.5pt] ({\px{\xx}}, {\pyb+0.34*\uu}) -- ({\px{\xx}}, {\pyb+0.34*\yy});
+          \fill[accorange] ({\px{\xx}}, {\pyb+0.34*\yy}) circle (0.9pt);
+        \else
+          \fill[softgrey!30] ({\px{\xx}}, {\pyb+0.34*\yy}) circle (0.7pt);
+        \fi
+      }
+      \draw[accblue, line width=1.4pt] plot[domain=0:1, samples=20] ({\px{\x}}, {\pyb+0.34*(0.3+0.7*\x)*1.609});
+    \end{scope}
+    \draw[axis] (0.3,\pyb) -- (4.3,\pyb) node[above left=-1pt, font=\tiny] {$\bx$};
+    \node[font=\scriptsize, text=accorange, anchor=south west, fill=white, inner sep=1pt] at (0.4,-0.85)
+      {exceedances $z$};
+    \node[ptext] at (0.25,-2.3) {Keep only the points above:\\
+      \hspace*{0.6em}$z = y - \hat Q_{\bx}(\tau_0) > 0$\\
+      The rest only set the threshold.};
+  \end{scope}
+
+  % ---------------------------------------------------------------- 4: the excesses follow a GPD
+  \begin{scope}[shift={(P4-nw)}]
+    % histogram of z (schematic) and GPD density with sigma = 0.8, xi = 0.3
+    \foreach \k/\h in {0/1.00, 1/0.66, 2/0.47, 3/0.30, 4/0.24, 5/0.15, 6/0.12, 7/0.07, 8/0.06, 9/0.03, 10/0.04} {
+      \fill[accorange!30] ({0.4+0.33*\k}, \pyb) rectangle ({0.4+0.33*\k+0.3}, {\pyb+1.45*\h});
+    }
+    \draw[accorange!80!black, line width=1.4pt] plot[domain=0:3.6, samples=50]
+      ({0.4+\x}, {\pyb+1.5*(1+0.3*\x/0.8)^(-1/0.3-1)});
+    \draw[axis] (0.3,\pyb) -- (4.3,\pyb) node[above left=-1pt, font=\tiny] {excess $z$};
+    \node[font=\scriptsize, text=accorange!80!black, anchor=west] at (1.75,-0.95) {$\mathrm{GPD}(\sigma, \xi)$};
+    \node[font=\tiny, text=softgrey, anchor=north west, align=left] at (2.3,-1.02)
+      {EVT: the limit above\\a high threshold};
+    \node[ptext] at (0.25,-2.3) {We assume:\\
+      \hspace*{0.6em}$z \mid \bx \sim \mathrm{GPD}\bigl(\sigma(\bx), \xi(\bx)\bigr)$};
+  \end{scope}
+
+  % ---------------------------------------------------------------- 5: network predicts the GPD parameters
+  \begin{scope}[shift={(P5-nw)}]
+    \tikzset{unit/.style={circle, draw=ink!60, fill=white, inner sep=0pt, minimum size=3.6mm, font=\tiny}}
+    \foreach \i/\lab in {1/{$x_1$}, 2/{$x_p$}, 3/{$\hat Q$}}
+      \node[unit, fill=accblue!12] (in\i) at (0.75,{-0.85-0.52*(\i-1)}) {\lab};
+    \foreach \i in {1,...,4} \node[unit] (h\i) at (2.0,{-0.72-0.42*(\i-1)}) {};
+    \foreach \i/\lab in {1/{$\sigma$}, 2/{$\xi$}}
+      \node[unit, fill=accorange!20] (o\i) at (3.2,{-1.02-0.55*(\i-1)}) {\lab};
+    \foreach \i in {1,2,3} \foreach \j in {1,...,4} \draw[ink!30] (in\i) -- (h\j);
+    \foreach \i in {1,...,4} \foreach \j in {1,2} \draw[ink!30] (h\i) -- (o\j);
+    \node[font=\tiny, text=softgrey, anchor=west] at (3.45,-1.02) {$\sigma(\bx)$};
+    \node[font=\tiny, text=softgrey, anchor=west] at (3.45,-1.57) {$\xi(\bx)$};
+    \node[ptext] at (0.25,-2.3) {In: $\bx$ and $\hat Q_{\bx}(\tau_0)$. Out: $\sigma, \xi$.
+      Fit to the exceedances $z$ (GPD likelihood).};
+  \end{scope}
+
+  % ---------------------------------------------------------------- 6: predict quantiles beyond the data
+  \begin{scope}[shift={(P6-nw)}]
+    \begin{scope}
+      \clip (0.3,\pyb-0.05) rectangle (4.3,-0.62);
+      \pgfmathsetseed{11}
+      \foreach \i in {1,...,110} {
+        \pgfmathsetmacro\xx{rnd}
+        \pgfmathsetmacro\yy{(0.3+0.7*\xx)*(-ln(0.002+0.998*rnd))}
+        \fill[softgrey!35] ({\px{\xx}}, {\pyb+0.2*\yy}) circle (0.7pt);
+      }
+      \draw[accblue, line width=1.1pt] plot[domain=0:1, samples=20] ({\px{\x}}, {\pyb+0.2*(0.3+0.7*\x)*1.609});
+      \draw[predgreen, line width=1.3pt] plot[domain=0:1, samples=20] ({\px{\x}}, {\pyb+0.2*(0.3+0.7*\x)*4.605});
+      \draw[predgreen, line width=1.3pt, dashed] plot[domain=0:1, samples=20]
+        ({\px{\x}}, {\pyb+0.2*(0.3+0.7*\x)*6.908});
+    \end{scope}
+    \draw[axis] (0.3,\pyb) -- (4.3,\pyb) node[above left=-1pt, font=\tiny] {$\bx$};
+    \node[font=\tiny, text=predgreen, anchor=west] at (0.4,-0.8) {$\hat Q_{\bx}(0.999)$};
+    \node[font=\tiny, text=predgreen, anchor=west] at (0.4,-1.15) {$\hat Q_{\bx}(0.99)$};
+    \node[ptext] at (0.25,-2.3) {Any quantile $\hat Q_{\bx}(\tau)$ and probability
+      $\P(Y > y \mid \bx)$, even beyond the data.};
+  \end{scope}
+
+  % ---------------------------------------------------------------- flow arrows
+  \draw[flow] (P1-e) -- ++(\gx,0);
+  \draw[flow] (P2-e) -- ++(\gx,0);
+  \draw[flow] (P4-e) -- ++(\gx,0);
+  \draw[flow] (P5-e) -- ++(\gx,0);
+  \draw[flow, rounded corners=6pt] (P3-s) -- ++(0,-\gy/2) -| (P4-n);
+  % Q-hat(tau_0) from step 2 is also an input of the network in step 5
+  \draw[-{Stealth[length=1.8mm]}, accblue, thick, dashed] ($(P2-s)+(-1.55,0)$) -- ($(P5-n)+(-1.55,0)$)
+    node[pos=0.2, right=1pt, font=\tiny, text=accblue, inner sep=1pt] {$\hat Q_{\bx}(\tau_0)$ is an input};
+\end{tikzpicture}

@@ -1,0 +1,48 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.ipynb_checkpoints/
+
+# Virtual environments
+.venv
+
+# Raw OMNI data (88 MB): download again, see README
+data/omni/*.dat
+
+# LaTeX build artifacts (keep the .tex source and the final PDF)
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+*.synctex(busy)
+*.bbl
+*.blg
+*.bcf
+*.run.xml
+*.dvi
+*.xdv
+*.idx
+*.ilg
+*.ind
+_minted*/
+# Beamer
+*.nav
+*.snm
+*.vrb
+# Slide previews
+docs/presentation/preview/
+docs/presentation/figures/*.png
+
+# Claude Code: vendored third-party skills (restore them from skills-lock.json)
+.claude/skills/
+# Personal Claude Code settings
+.claude/settings.local.json

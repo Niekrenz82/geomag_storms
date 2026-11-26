@@ -1,0 +1,357 @@
+% !TEX program = pdflatex
+% !TEX TS-program = pdflatex
+% 4-minute talk. Main part: 6 frames. Backup frames (derivations, covariates, LSTM) follow the appendix.
+% Figures: figures/*.pdf are made by make_figures.py (run from the repo root:
+%   uv run python docs/presentation/make_figures.py). The Sun-Earth diagram is shared with the primer.
+\documentclass[aspectratio=169,11pt]{beamer}
+
+% ---------------------------------------------------------------------------
+% Theme and colours (same blue/orange as the figures)
+% ---------------------------------------------------------------------------
+\usetheme[progressbar=frametitle, numbering=fraction, sectionpage=none]{metropolis}
+\definecolor{accblue}{HTML}{2A78D6}
+\definecolor{accorange}{HTML}{EB6834}
+\definecolor{ink}{HTML}{23373B}
+\definecolor{softgrey}{HTML}{6B6A66}
+\definecolor{paleblue}{HTML}{EAF2FC}
+\definecolor{paleorange}{HTML}{FDEFE8}
+\setbeamercolor{normal text}{fg=ink, bg=white}
+\setbeamercolor{frametitle}{fg=ink, bg=white}
+\setbeamercolor{progress bar}{fg=accorange, bg=accorange!20}
+\setbeamercolor{title separator}{fg=accorange}
+\setbeamercolor{alerted text}{fg=accorange}
+\setbeamercolor{block title}{fg=ink, bg=paleblue}
+\setbeamercolor{block body}{bg=paleblue!50}
+\setbeamercolor{block title alerted}{fg=ink, bg=paleorange}
+\setbeamercolor{block body alerted}{bg=paleorange!50}
+\setbeamerfont{frametitle}{series=\bfseries}
+\setbeamertemplate{itemize item}{\color{ink}$\bullet$}
+\setbeamertemplate{itemize subitem}{\color{softgrey}--}
+
+% ---------------------------------------------------------------------------
+% Encoding, language and typography
+% ---------------------------------------------------------------------------
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}            % scalable fonts (needed by microtype with T1)
+\usepackage[english]{babel}
+\usepackage{csquotes}
+\usepackage{microtype}
+
+% ---------------------------------------------------------------------------
+% Mathematics
+% ---------------------------------------------------------------------------
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{bm}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\newcommand{\bx}{\bm{x}}
+\newcommand{\bX}{\bm{X}}
+\renewcommand{\P}{\mathbb{P}}
+% colour-marked parts of the EQRN formulas: threshold part (blue) and tail part (orange)
+\newcommand{\thr}[1]{{\setlength{\fboxsep}{1.5pt}\colorbox{accblue!14}{$\displaystyle #1$}}}
+\newcommand{\tl}[1]{{\setlength{\fboxsep}{1.5pt}\colorbox{accorange!16}{$\displaystyle #1$}}}
+
+% ---------------------------------------------------------------------------
+% Figures and diagrams
+% ---------------------------------------------------------------------------
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, decorations.markings, positioning, calc, fit}
+\graphicspath{{figures/}}
+\tikzset{
+  term/.style={draw=#1, fill=#1!8, rounded corners=3pt, inner sep=3pt},
+  hyp/.style={draw=#1!70!black, fill=#1!10, rounded corners=3pt, align=left, font=\scriptsize, inner sep=4pt},
+}
+
+% small grey source line at the bottom of a frame
+\newcommand{\source}[1]{\vfill{\scriptsize\color{softgrey}#1\par}}
+
+\hypersetup{
+  pdftitle={Predicting extreme geomagnetic storms},
+  pdfauthor={Christian Ulrik Niekrenz},
+  pdfsubject={DASC4010 - Practical Artificial Intelligence in Science}
+}
+
+% ---------------------------------------------------------------------------
+\title{Predicting extreme geomagnetic storms}
+\subtitle{Using a mixture of parametric EVT and deep learning methods}
+\author{Christian Ulrik Niekrenz\\[0.15em]{\small\itshape\color{softgrey}(I am not a physicist, but I do a lot of math)}}
+\institute{DASC4010 -- Practical Artificial Intelligence in Science}
+\date{26 November 2026}
+
+% ===========================================================================
+\begin{document}
+
+\maketitle
+
+% ===========================================================================
+\section{Introduction}
+
+\begin{frame}{From a solar storm to the ground}
+  \centering
+  \resizebox{!}{5.1cm}{\input{../primer/figures/sun_earth_diagram.tex}}
+
+  \vspace{0.1em}
+  \tikz\node[fill=paleorange, draw=accorange!60, rounded corners=3pt, text width=0.72\textwidth,
+    font=\scriptsize, inner sep=5pt]{\textbf{\color{accorange}Why predict it?}\enspace
+    The \textbf{biggest storms} do the damage: Qu\'ebec blackout 1989, 38 Starlink satellites lost in 2022.
+    Today we get only \textbf{30--60\,min} warning. We want \textbf{one day}.};
+\end{frame}
+
+% ===========================================================================
+\section{Data}
+
+\begin{frame}{Data and target}
+  \small
+  \begin{itemize}
+    \item \textbf{Data from NASA} at point L1
+      \begin{itemize}
+        \item covariates like particle density and wind speed
+      \end{itemize}
+    \item \textbf{Dst} (\emph{disturbance storm time})
+      \begin{itemize}
+        \item measured by 4 magnetometer stations on Earth, near the equator
+        \item target: tomorrow's strongest hour, $Y_t = \max_{h\,\in\,\text{day } t+1} \bigl(-\mathrm{Dst}(h)\bigr)$
+      \end{itemize}
+  \end{itemize}
+
+  \centering
+  \includegraphics[width=0.7\textwidth]{fig_dst_storms.pdf}
+
+  \raggedright
+  \source{Data: \url{https://spdf.gsfc.nasa.gov/pub/data/omni/low_res_omni/} \ (King \& Papitashvili, 2005)}
+\end{frame}
+
+% ===========================================================================
+\section{Method}
+
+\begin{frame}{Why normal methods fail for extremes}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \small
+      \textbf{Goal:} high quantiles $Q_{\bx}(\tau)$ and probabilities $\P(Y > y \mid \bx)$.
+
+      \vspace{0.4em}
+      \textbf{Quantile regression is not enough:}
+      \begin{itemize}
+        \item $\tau = 0.999$: only \textbf{12 days} in 32 years
+        \item above 422\,nT: \textbf{no data}
+      \end{itemize}
+
+      \vspace{0.6em}
+      \begin{alertblock}{We must assume a tail shape}
+        32 years of data cannot show a 100-year storm. Extreme value theory gives us a
+        \textbf{model for the tail}.
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \node[inner sep=0] (h) {\only<1>{\includegraphics[width=\textwidth]{fig_histogram.pdf}}%
+          \only<2>{\includegraphics[width=\textwidth]{fig_histogram_tail.pdf}}};
+        % speaker reminder: the next click adds the sketched tail
+        \only<1>{\node[anchor=south east, font=\tiny, text=softgrey, inner sep=1pt]
+          at ([xshift=-2pt, yshift=2pt]h.south east) {$\triangleright$ tail};}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{EQRN: the idea
+    {\normalfont\small\color{softgrey}\ (Pasche \& Engelke, 2024)}}
+  \centering
+  % assumption -> (math) -> probability -> (math) -> quantile; blue = threshold part, orange = tail part
+  \begin{tikzpicture}[
+      stage/.style={rounded corners=4pt, inner sep=4pt, align=center},
+      every node/.append style={execute at begin node={\hyphenpenalty=10000}},
+      tag/.style={font=\small\bfseries, anchor=east, text=ink},
+      mstep/.style={-{Stealth[length=2.6mm]}, line width=1.5pt, accorange!80!black},
+      mlabel/.style={right=8pt, font=\footnotesize, text=ink, inner sep=3pt, anchor=west},
+    ]
+    % 1. the assumption
+    \node[stage, fill=paleorange, draw=accorange!70, line width=0.8pt] (gpd) {%
+      {\color{accorange}\textbf{Assumption: the tail is a GPD}}\\[0.25em]
+      $\displaystyle \P\bigl(Y - Q_{\bx}(\tau_0) > s \mid Y > Q_{\bx}(\tau_0),\, \bx\bigr)
+        = \Bigl(1 + \xi(\bx)\,\frac{s}{\sigma(\bx)}\Bigr)_+^{-1/\xi(\bx)}$};
+    % 2. exceedance probability
+    \node[stage, below=0.6cm of gpd] (prob) {%
+      $\displaystyle \hat\P(Y > y \mid \bx) = (1-\tau_0)\Bigl(1 + \tl{\hat\xi(\bx)}\,
+        \frac{y - \thr{\hat Q_{\bx}(\tau_0)}}{\tl{\hat\sigma(\bx)}}\Bigr)^{-1/{\setlength{\fboxsep}{1pt}\colorbox{accorange!16}{$\scriptstyle\hat\xi(\bx)$}}}$};
+    % 3. quantile
+    \node[stage, below=0.6cm of prob] (quant) {%
+      $\displaystyle \hat Q_{\bx}(\tau) = \thr{\hat Q_{\bx}(\tau_0)} + \tl{\frac{\hat\sigma(\bx)}{\hat\xi(\bx)}
+        \Bigl[\Bigl(\frac{1-\tau_0}{1-\tau}\Bigr)^{\hat\xi(\bx)} - 1\Bigr]}$};
+    \node[tag] at (prob.west) {Probability};
+    \node[tag] at (quant.west) {Quantile};
+    % the math steps
+    \draw[mstep] (gpd.south) -- (prob.north)
+      node[midway, mlabel] {\textbf{Math}};
+    \draw[mstep] (prob.south) -- (quant.north)
+      node[midway, mlabel] {\textbf{More math}};
+    % what we tune for each part
+    \node[hyp=accblue, text width=6.0cm, anchor=north east] (thr) at ([xshift=-0.12cm, yshift=-0.5cm]quant.south)
+      {\textbf{Threshold part} (lots of data): any quantile model.
+       \emph{Tune:} which model + its settings.};
+    \node[hyp=accorange, text width=6.0cm, anchor=north west] (tail) at ([xshift=0.12cm, yshift=-0.5cm]quant.south)
+      {\textbf{Tail part} (little data): neural network for $\sigma, \xi$.
+       \emph{Tune:} layers, width, learning rate.};
+    % the two parts together are the full model
+    \node[draw=ink!70, line width=0.9pt, rounded corners=5pt, inner sep=4pt, fit=(thr)(tail),
+      label={[anchor=south west, font=\scriptsize\bfseries, text=ink, inner sep=2pt, xshift=4pt]north west:Full model}]
+      {};
+  \end{tikzpicture}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{How EQRN is trained}
+  \centering
+  \resizebox{!}{5.75cm}{\input{figures/training_diagram.tex}}
+
+  \vspace{0.15em}
+  % the prediction formula, coloured like the panels above
+  \begin{tikzpicture}
+    \node (lhs) {$\hat Q_{\bx}(\tau) \;=$};
+    \node[term=accblue, right=2pt of lhs] (t1) {$\hat Q_{\bx}(\tau_0)$};
+    \node[right=2pt of t1] (plus) {$+$};
+    \node[term=accorange, right=2pt of plus] (t2) {$\dfrac{\hat\sigma(\bx)}{\hat\xi(\bx)}
+      \left[\left(\dfrac{1-\tau_0}{1-\tau}\right)^{\hat\xi(\bx)} - 1\right]$};
+  \end{tikzpicture}
+\end{frame}
+
+% ===========================================================================
+\appendix
+\section{Backup}
+
+\begin{frame}{Backup 1: time series with LSTMs}
+  \begin{columns}[T]
+    \begin{column}{0.40\textwidth}
+      \footnotesize
+      \textbf{Why?}
+      \begin{itemize}
+        \item storms last several days
+        \item days depend on each other
+        \item it matters if a storm is growing or fading
+      \end{itemize}
+      \vspace{0.2em}
+      \textbf{Models}
+      \begin{itemize}
+        \item Step 1: LSTM quantile model (pinball loss)
+        \item Step 2: LSTM EQRN (GPD loss)
+        \item new settings to tune: window $s$, hidden units, layers
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.58\textwidth}
+      \centering
+      \begin{tikzpicture}[
+          cell/.style={draw=accblue!70!black, fill=accblue!10, rounded corners=3pt, minimum width=1.15cm,
+            minimum height=0.75cm, font=\scriptsize\bfseries},
+          inp/.style={draw=softgrey, fill=white, rounded corners=2pt, font=\scriptsize, align=center,
+            minimum width=1.15cm, minimum height=0.7cm, inner sep=1pt},
+          arr/.style={-{Stealth[length=1.8mm]}, thick, ink!70}]
+        \node[cell] (c1) at (0,0) {LSTM};
+        \node[cell] (c2) at (1.75,0) {LSTM};
+        \node (dots) at (3.2,0) {$\cdots$};
+        \node[cell] (c3) at (4.65,0) {LSTM};
+        \node[inp] (x1) at (0,-1.35) {day\\$t-s+1$};
+        \node[inp] (x2) at (1.75,-1.35) {day\\$t-s+2$};
+        \node[inp] (x3) at (4.65,-1.35) {day $t$\\(today)};
+        \foreach \k in {1,2,3} \draw[arr] (x\k) -- (c\k);
+        \draw[arr] (c1) -- node[above, font=\tiny] {$\bm h_t$} (c2);
+        \draw[arr] (c2) -- (dots);
+        \draw[arr] (dots) -- (c3);
+        \node[draw=accorange!70!black, fill=accorange!10, rounded corners=3pt, font=\scriptsize, align=center,
+          minimum height=0.75cm] (d) at (4.65,1.35) {dense layer};
+        \draw[arr] (c3) -- (d);
+        \node[font=\scriptsize, align=center] (o) at (1.75,1.35) {$\hat\sigma,\ \hat\xi$ for day $t+1$\\
+          $\Rightarrow \hat Q(\tau)$, $\P(Y_t > y)$};
+        \draw[arr] (d) -- (o);
+        \node[font=\tiny, text=softgrey, align=center] at (2.33,-2.25)
+          {each input: that day's summaries $\bx_j$ and $\hat Q_j(\tau_0)$};
+      \end{tikzpicture}
+
+      \vspace{0.6em}
+      \small
+      The network reads the last $s$ days\\(the paper uses $s=10$).
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Backup 2: from the GPD tail to a probability}
+  \small
+  \textbf{1. EVT} (Balkema--de Haan--Pickands): above a high threshold $u$,
+  \[
+    \P(Y - u > z \mid Y > u) \;\approx\; \Bigl(1 + \xi\,\frac{z}{\sigma}\Bigr)_+^{-1/\xi}, \qquad z \ge 0 .
+  \]
+  \textbf{2. Split at $u$:} for $y > u$,
+  \[
+    \P(Y > y) = \P(Y > u)\cdot\P(Y > y \mid Y > u) = \P(Y>u)\cdot\P(Y-u > y-u \mid Y>u).
+  \]
+  \textbf{3. Pick $u = Q(\tau_0)$}, so $\P(Y > u) = 1 - \tau_0$.
+
+  \textbf{4. Put together} with $z = y - u$:
+  \[
+    \boxed{\;\P(Y > y) \;\approx\; (1-\tau_0)\Bigl(1 + \xi\,\frac{y - u}{\sigma}\Bigr)_+^{-1/\xi},
+    \qquad y > u\;}
+  \]
+  Works for \textbf{any level}, also ones never seen (e.g.\ 589\,nT, March 1989).
+\end{frame}
+
+\begin{frame}{Backup 3: from the probability to a quantile}
+  \small
+  Set $\P(Y > y) = 1 - \tau$ and solve for $y = Q(\tau)$:
+  \begin{align*}
+    1-\tau &= (1-\tau_0)\Bigl(1 + \xi\,\frac{y - u}{\sigma}\Bigr)^{-1/\xi}
+    &&\big|\ \div(1-\tau_0),\ \text{power } {-\xi}\\
+    \Bigl(\frac{1-\tau_0}{1-\tau}\Bigr)^{\xi} &= 1 + \xi\,\frac{y - u}{\sigma}
+    &&\big|\ -1,\ \cdot\,\sigma/\xi\\
+    Q(\tau) &= u + \frac{\sigma}{\xi}\left[\Bigl(\frac{1-\tau_0}{1-\tau}\Bigr)^{\xi} - 1\right],
+    \qquad \tau > \tau_0 .
+  \end{align*}
+  If $\xi \to 0$: \ $Q(\tau) = u + \sigma\log\frac{1-\tau_0}{1-\tau}$ (exponential tail).
+
+  \vspace{0.5em}
+  \begin{block}{Our data (no inputs)}
+    Above $q_{0.95} = 67$\,nT: $\hat\xi \approx 0.30$, a heavy tail. A March 1989 storm ($-589$\,nT)
+    then comes about once every 30 years: \textbf{bigger than anything in our 32 years}.
+  \end{block}
+\end{frame}
+
+\begin{frame}{Backup 4: adding inputs (regression)}
+  \small
+  The threshold and the GPD parameters now depend on $\bx$:
+  $u(\bx) = Q_{\bx}(\tau_0)$, \ $\sigma(\bx)$, \ $\xi(\bx)$.
+  \begin{align*}
+    \P(Y > y \mid \bX=\bx) &\approx (1-\tau_0)
+      \Bigl(1 + \xi(\bx)\,\frac{y - Q_{\bx}(\tau_0)}{\sigma(\bx)}\Bigr)_+^{-1/\xi(\bx)}, \qquad y > Q_{\bx}(\tau_0)\\
+    Q_{\bx}(\tau) &= Q_{\bx}(\tau_0) + \frac{\sigma(\bx)}{\xi(\bx)}
+      \left[\Bigl(\frac{1-\tau_0}{1-\tau}\Bigr)^{\xi(\bx)} - 1\right]
+  \end{align*}
+  \textbf{Training (step 2):} on the exceedances $z_i = y_i - \hat Q_{\bx_i}(\tau_0) > 0$, $i \in \mathcal I$,
+  minimise the GPD negative log-likelihood:
+  \[
+    \hat{\mathcal W} = \argmin_{\mathcal W} \sum_{i\in\mathcal I}
+    \Bigl[\log\sigma(\bx_i) + \Bigl(1 + \tfrac{1}{\xi(\bx_i)}\Bigr)
+    \log\Bigl(1 + \xi(\bx_i)\,\frac{z_i}{\sigma(\bx_i)}\Bigr)\Bigr],
+    \qquad (\sigma, \xi) = g_{\mathcal W}\bigl(\bx, \hat Q_{\bx}(\tau_0)\bigr).
+  \]
+  In practice: the network outputs $\nu = \sigma(\xi + 1)$ instead of $\sigma$ (more stable training)
+  and $\xi = 0.6\tanh(a) + 0.1 \in (-0.5, 0.7)$.
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Backup 5: two of the inputs}
+  \small
+  Inputs $\bx_t$: 7 summaries of \emph{today}. Two of them against tomorrow's storm $Y_t$:
+
+  \centering
+  \includegraphics[width=0.9\textwidth]{fig_covariates.pdf}
+
+  \raggedright
+  Both help, but many big storms follow \textbf{calm days}: a CME still on its way is invisible today.
+\end{frame}
+
+\end{document}

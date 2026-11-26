@@ -1,0 +1,12 @@
+# LaTeX build artifacts (keep the .tex source and the final PDF)
+*.aux
+*.log
+*.out
+*.toc
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+*.bbl
+*.blg
+*.bcf
+*.run.xml

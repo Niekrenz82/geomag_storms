@@ -1,0 +1,843 @@
+% !TEX program = pdflatex
+% !TEX TS-program = pdflatex
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% Encoding, language and typography
+% ---------------------------------------------------------------------------
+\usepackage[T1]{fontenc}        % proper 8-bit font encoding
+\usepackage{lmodern}            % scalable Latin Modern fonts
+\usepackage[english]{babel}     % language rules (hyphenation, also used by spell checkers)
+\usepackage{csquotes}           % correct quotation marks: \enquote{...}
+\usepackage{microtype}          % better justification and spacing
+\usepackage{setspace}           % line spacing control
+\setstretch{1.1}
+
+% ---------------------------------------------------------------------------
+% Page layout and headers
+% ---------------------------------------------------------------------------
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{Reading notes --- EQRN (Pasche \& Engelke, 2024)}
+\fancyfoot[C]{\thepage\ of \pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\headheight}{14pt}
+
+% ---------------------------------------------------------------------------
+% Mathematics
+% ---------------------------------------------------------------------------
+\usepackage{amsmath}            % core math environments
+\usepackage{amssymb}            % extra symbols (\mathbb, \nexists, ...)
+\usepackage{amsfonts}
+\usepackage{mathtools}          % fixes and extensions to amsmath
+\usepackage{bm}                 % bold math symbols: \bm{\beta}
+\usepackage{dsfont}             % indicator function \mathds{1}
+
+\DeclareMathOperator{\Var}{Var}
+\DeclareMathOperator{\Cov}{Cov}
+\DeclareMathOperator{\Bias}{Bias}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator{\sign}{sign}
+\DeclarePairedDelimiter{\abs}{\lvert}{\rvert}
+\DeclarePairedDelimiter{\norm}{\lVert}{\rVert}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\bX}{\bm{X}}
+\newcommand{\by}{\bm{y}}
+\newcommand{\bbeta}{\bm{\beta}}
+\newcommand{\bhbeta}{\hat{\bm{\beta}}}
+
+% Notation for these notes
+\newcommand{\bx}{\bm{x}}
+\newcommand{\bh}{\bm{h}}
+\newcommand{\tx}{\tilde{\bm{x}}}
+\newcommand{\tX}{\tilde{\bm{X}}}
+\renewcommand{\P}{\mathbb{P}}
+\newcommand{\cW}{\mathcal{W}}
+\newcommand{\cI}{\mathcal{I}}
+\newcommand{\lo}{\ell_{\mathrm{OGPD}}}
+
+% ---------------------------------------------------------------------------
+% Figures, tables, lists
+% ---------------------------------------------------------------------------
+\usepackage{graphicx}
+\usepackage{booktabs}           % professional tables
+\usepackage{enumitem}           % customizable lists
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,calc}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[most]{tcolorbox}
+\graphicspath{{figures/}}
+
+% Boxes for intuition and worked examples
+\newtcolorbox{intuition}[1][]{colback=blue!4, colframe=blue!45!black, boxrule=0.5pt, arc=2pt,
+  left=5pt, right=5pt, top=3pt, bottom=3pt, fonttitle=\bfseries\small, title={#1}}
+\newtcolorbox{example}[1][]{colback=orange!5, colframe=orange!60!black, boxrule=0.5pt, arc=2pt,
+  left=5pt, right=5pt, top=3pt, bottom=3pt, fonttitle=\bfseries\small, title={#1}}
+
+% True/False answer labels
+\newcommand{\True}{\textbf{TRUE}}
+\newcommand{\False}{\textbf{FALSE}}
+
+% ---------------------------------------------------------------------------
+% Hyperlinks and cross-references (load last)
+% ---------------------------------------------------------------------------
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\hypersetup{
+  pdftitle={EQRN: Neural Networks for Extreme Quantile Regression, explained},
+  pdfsubject={Detailed reading notes on Pasche and Engelke (2024)}
+}
+
+% ===========================================================================
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries Extreme Quantile Regression Networks (EQRN)}\\[0.4em]
+  {\large A step-by-step explanation of Pasche \& Engelke (2024)}\\[0.5em]
+  {\small O.\,C.~Pasche and S.~Engelke, \emph{Neural networks for extreme quantile regression with an
+  application to forecasting of flood risk}, Annals of Applied Statistics 18(4), 2818--2839.
+  \href{https://doi.org/10.1214/24-AOAS1907}{doi:10.1214/24-AOAS1907}.
+  The paper is in this folder; equation numbers \enquote{(P6)} etc.\ refer to it.}
+\end{center}
+
+\begin{intuition}[The whole method in five sentences]
+\begin{enumerate}[leftmargin=*, itemsep=1pt, topsep=0pt]
+  \item We want to forecast \emph{very high} quantiles of tomorrow's value (e.g.\ the level that tomorrow's flood or
+        storm exceeds only with probability $1/1000$), and we want them to depend on today's conditions.
+  \item Ordinary methods can't do this, because there are almost no data that far out in the tail.
+  \item Extreme value theory says that \emph{above a moderately high threshold}, every tail looks like one family of
+        distributions, the generalised Pareto distribution (GPD), with just two parameters: a scale $\sigma$ and a
+        shape $\xi$. Knowing the threshold, $\sigma$ and $\xi$ is enough to compute any higher quantile.
+  \item EQRN therefore works in two steps: (1) estimate the moderately high threshold with ordinary quantile
+        regression, (2) train a neural network that takes the covariates and outputs $\sigma$ and $\xi$, using only
+        the data points that lie above the threshold.
+  \item For time series, both models are recurrent networks (LSTMs) that read the last few days of data, so
+        the output is a one-day-ahead forecast of the whole upper tail.
+\end{enumerate}
+\end{intuition}
+
+\tableofcontents
+
+% ===========================================================================
+\section{What we want to predict}
+% ===========================================================================
+
+\subsection{Quantiles and return levels}
+
+For a random quantity $Y$ (river discharge, storm strength, \dots) with distribution function $F_Y(y)=\P(Y\le y)$,
+the \textbf{$\tau$-quantile} is the value below which a fraction $\tau$ of outcomes fall:
+\[
+  Q(\tau) = F_Y^{-1}(\tau), \qquad \text{equivalently}\quad \P\bigl(Y>Q(\tau)\bigr) = 1-\tau .
+\]
+So $Q(0.5)$ is the median, and $Q(0.999)$ is exceeded with probability $0.001$, i.e.\ on one day in a thousand
+if $Y$ is a daily value.
+
+Hydrologists (and space-weather people) talk about \textbf{return levels}. The \emph{$T$-year return level} is
+the value exceeded on average once every $T$ years. With $n_Y$ observations per year it is just a quantile,
+\[
+  Q^T = Q\bigl(1-1/(n_Y T)\bigr).
+\]
+For daily data ($n_Y=365$) this gives the following levels:
+
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Return period $T$ & 1 year & 10 years & 100 years\\
+\midrule
+Probability level $\tau = 1-1/(365\,T)$ & $0.99726$ & $0.999726$ & $0.9999726$\\
+Expected exceedances in 30 years of data & 30 & 3 & 0.3\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The last row already shows the problem: a 100-year level is far beyond anything we can count in 30 years of data.
+
+\subsection{Why the quantile should depend on today's conditions}
+
+The classical return level $Q^T$ is one fixed number. It is useful for designing a dam, but it says nothing
+about \emph{tomorrow}. After a week of heavy rain (or when a fast solar wind with strongly southward magnetic
+field arrives), tomorrow's risk is much higher than on an average day. The paper therefore uses the
+\textbf{conditional quantile} of $Y$ given covariates $\bX=\bx$ (P2):
+\begin{equation}
+  Q_{\bx}(\tau) = F^{-1}_{Y\mid\bX=\bx}(\tau),
+  \qquad
+  Q^T_{\bx} = Q_{\bx}\bigl(1-1/(n_Y T)\bigr).
+  \label{eq:condq}
+\end{equation}
+Interpretation: $Q^T_{\bx}$ is the value that tomorrow's $Y$ exceeds with probability $1/(n_Y T)$, given what we
+see today. It is \enquote{the 100-year level, as seen from today}. It moves up and down every day, so it can be
+used as an early warning. The equivalent quantity in probability terms is the
+\textbf{conditional exceedance probability} $\P(Y>Q\mid\bX=\bx)$ of some fixed dangerous level $Q$.
+
+% ===========================================================================
+\section{Why ordinary quantile regression fails in the far tail}
+% ===========================================================================
+
+\subsection{Quantile regression in one paragraph}
+
+Mean regression minimises squared error, and the minimiser is the conditional mean. Quantile regression replaces
+squared error by the \textbf{check} (or pinball) loss
+\[
+  \rho_\tau(t) = t\,\bigl(\tau-\mathds{1}\{t<0\}\bigr)
+  = \begin{cases} \tau\,t & t\ge 0 \quad(\text{prediction too low}),\\ (1-\tau)\,\abs{t} & t<0 \quad(\text{prediction too high}).\end{cases}
+\]
+Why does this give a quantile? Take the expected loss $L(q)=\E[\rho_\tau(Y-q)]$ and differentiate in $q$:
+moving $q$ up by a small amount costs $(1-\tau)$ for every outcome below $q$ and saves $\tau$ for every outcome
+above it, so $L'(q) = (1-\tau)\P(Y<q) - \tau\P(Y>q) = F_Y(q)-\tau$. The minimum is where $F_Y(q)=\tau$, i.e.\ at
+the $\tau$-quantile. Quantile regression fits a function $q_\tau(\bx)$ (linear model, random forest, neural
+network, \dots) by minimising the average check loss over the data (P4):
+\[
+  \hat Q_{\bx}(\tau) = \argmin_{q_\tau}\ \frac1n\sum_{i=1}^n \rho_\tau\bigl(y_i - q_\tau(\bx_i)\bigr).
+\]
+
+\subsection{The problem: no data in the tail}
+
+The check loss only \enquote{sees} the tail through the points that land above the fitted quantile. With $n$
+observations we expect $n(1-\tau)$ of them there. The paper separates two regimes:
+\begin{itemize}[itemsep=1pt]
+  \item \textbf{intermediate} levels: $n(1-\tau)\to\infty$ as $n$ grows (e.g.\ $\tau=0.8$ or $0.95$ with thousands of
+        points). Plenty of data above the quantile; quantile regression works.
+  \item \textbf{extreme} levels: $n(1-\tau)$ stays bounded, maybe below one (e.g.\ $\tau=0.9999$ with $n=1000$).
+        There may be \emph{no} observation above the true quantile.
+\end{itemize}
+At extreme levels, any method that only interpolates the data must fail: it cannot predict a value larger than
+the largest observation. \Cref{fig:extrap}(a) reproduces the paper's Figure~3 (left) with simulated data. The
+empirical quantile (orange) follows the truth up to about $\tau=0.999$, which is $1/n$, and then goes flat. The
+covariate case is worse, because the data must also be shared across different values of $\bx$.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_extrapolation.pdf}
+  \caption{(a) $1000$ points from a heavy-tailed distribution ($\abs{t_4}$, true $\xi=0.25$), averaged over 100
+  repetitions. The empirical quantile stalls once fewer than one point is expected above it; the GPD fit to the top
+  10\% (blue) extrapolates correctly. (b) The extrapolation formula \eqref{eq:extrap} from the same threshold and scale:
+  the shape $\xi$ decides how fast the quantile grows. Made with \texttt{docs/eqrn/make\_figures.py}.}
+  \label{fig:extrap}
+\end{figure}
+
+% ===========================================================================
+\section{Extreme value theory: how to extrapolate}
+% ===========================================================================
+
+\subsection{The threshold idea and the generalised Pareto distribution}
+
+Choose a high but not extreme threshold $u$, for example the 80\% or 90\% quantile, so that there are still
+many points above it. Look only at the \textbf{excesses} $Z = Y-u$ given that $Y>u$. The
+Pickands--Balkema--de Haan theorem (the extreme-value analogue of the central limit theorem) says that for almost
+every distribution met in practice, when $u$ is high enough, the excesses are approximately
+\textbf{generalised Pareto} distributed:
+\begin{equation}
+  \P(Y-u>z \mid Y>u) \approx \Bigl(1+\xi\,\frac{z}{\sigma}\Bigr)_+^{-1/\xi}, \qquad z\ge 0,
+  \label{eq:gpdsurv}
+\end{equation}
+where $(a)_+=\max(a,0)$, and for $\xi=0$ the right-hand side is read as its limit $e^{-z/\sigma}$. The point is
+\emph{universality}: whatever the body of the distribution looks like, the tail beyond a high threshold is
+described by just two numbers.
+\begin{itemize}[itemsep=1pt]
+  \item The \textbf{scale} $\sigma>0$ sets the typical size of an excess (units of $Y$).
+  \item The \textbf{shape} $\xi$ (the \enquote{tail index}) sets how heavy the tail is:
+    \begin{itemize}[itemsep=0pt]
+      \item $\xi>0$: heavy, power-law tail (Pareto, Student-$t$). Very large values are much more likely than a normal
+            distribution would suggest. The probability of exceeding $y$ decays like $y^{-1/\xi}$.
+      \item $\xi=0$: light, exponential-type tail (normal, exponential, gamma).
+      \item $\xi<0$: bounded tail with a finite upper end point at $u+\sigma/\abs{\xi}$.
+    \end{itemize}
+\end{itemize}
+
+\subsection{From the tail model to any quantile}
+
+Multiply \eqref{eq:gpdsurv} by $\P(Y>u)$. If $u$ is the $\tau_0$-quantile, $\P(Y>u)=1-\tau_0$, so
+\begin{equation}
+  \P(Y>y) \approx (1-\tau_0)\Bigl(1+\xi\,\frac{y-u}{\sigma}\Bigr)_+^{-1/\xi}, \qquad y>u .
+  \label{eq:tail}
+\end{equation}
+This formula gives the \textbf{exceedance probability} of any level $y$ above the threshold. To get a
+\textbf{quantile}, set the left-hand side equal to $1-\tau$ and solve for $y$:
+\[
+  \frac{1-\tau}{1-\tau_0} = \Bigl(1+\xi\,\frac{y-u}{\sigma}\Bigr)^{-1/\xi}
+  \;\Longleftrightarrow\;
+  1+\xi\,\frac{y-u}{\sigma} = \Bigl(\frac{1-\tau_0}{1-\tau}\Bigr)^{\xi}
+  \;\Longleftrightarrow\;
+  y = u + \frac{\sigma}{\xi}\biggl[\Bigl(\frac{1-\tau_0}{1-\tau}\Bigr)^{\xi}-1\biggr].
+\]
+Since $u=Q(\tau_0)$, this is the extrapolation formula (P6):
+\begin{equation}
+  \boxed{\;Q(\tau) = Q(\tau_0) + \frac{\sigma}{\xi}\biggl[\Bigl(\frac{1-\tau_0}{1-\tau}\Bigr)^{\xi}-1\biggr],
+  \qquad \tau>\tau_0 \;}
+  \label{eq:extrap}
+\end{equation}
+(for $\xi=0$: $Q(\tau)=Q(\tau_0)+\sigma\log\frac{1-\tau_0}{1-\tau}$). The ratio $(1-\tau_0)/(1-\tau)$ says how many
+times rarer the target is than the threshold. The blue curve in \cref{fig:extrap}(a) uses exactly this formula
+with $u$, $\sigma$ and $\xi$ estimated from the top 10\% of the data, and it follows the truth far beyond the data.
+
+\begin{example}[Worked example: how much the shape matters]
+Threshold $u=Q(0.8)=50$, scale $\sigma=10$. Target $\tau=0.999$, so $(1-\tau_0)/(1-\tau)=0.2/0.001=200$.
+\begin{center}
+\begin{tabular}{@{}clcc@{}}
+\toprule
+shape & computation of $Q(0.999)$ & $Q(0.999)$ & $Q(0.9999)$ \\
+\midrule
+$\xi=-0.1$ & $50+\frac{10}{-0.1}\,(200^{-0.1}-1)$ & 91.1 & 103.2\\[2pt]
+$\xi=0$    & $50+10\,\log 200$                    & 103.0 & 126.0\\[2pt]
+$\xi=0.1$  & $50+\frac{10}{0.1}\,(200^{0.1}-1)$   & 119.9 & 163.8\\
+\bottomrule
+\end{tabular}
+\end{center}
+The same threshold and scale give very different extreme quantiles, and the gap grows the further out we go.
+Getting $\xi$ right is crucial. Exceedance probability in the other direction: with $\xi=0.1$,
+$\P(Y>100)=0.2\,(1+0.1\cdot 50/10)^{-10}=0.2\cdot1.5^{-10}\approx 0.0035$.
+\end{example}
+
+\subsection{The conditional version}
+
+Now let everything depend on the covariates. The threshold becomes the conditional intermediate quantile
+$u(\bx)=Q_{\bx}(\tau_0)$, and the GPD parameters become functions $\sigma(\bx)$ and $\xi(\bx)$ (P5):
+\begin{equation}
+  \P(Y>y\mid\bX=\bx) \approx (1-\tau_0)
+  \Bigl(1+\xi(\bx)\,\frac{y-Q_{\bx}(\tau_0)}{\sigma(\bx)}\Bigr)_+^{-1/\xi(\bx)}, \qquad y>Q_{\bx}(\tau_0),
+  \label{eq:condtail}
+\end{equation}
+and the conditional extreme quantile is \eqref{eq:extrap} with every ingredient evaluated at $\bx$:
+\begin{equation}
+  Q_{\bx}(\tau) = Q_{\bx}(\tau_0) + \frac{\sigma(\bx)}{\xi(\bx)}
+  \biggl[\Bigl(\frac{1-\tau_0}{1-\tau}\Bigr)^{\xi(\bx)}-1\biggr].
+  \label{eq:condextrap}
+\end{equation}
+\textbf{This is the central equation of the paper.} To forecast an extreme conditional quantile we need three
+functions of $\bx$:
+\begin{enumerate}[itemsep=1pt]
+  \item the intermediate quantile $Q_{\bx}(\tau_0)$ \emph{(enough data, ordinary quantile regression works)},
+  \item the scale $\sigma(\bx)$ and
+  \item the shape $\xi(\bx)$ \emph{(this is where the neural network comes in)}.
+\end{enumerate}
+
+\Cref{fig:cond} shows what this means on simulated data where the spread grows with $x$. The threshold curve
+$Q_x(0.8)$ rises with $x$, and the excesses above it are also larger for large $x$, so $\sigma(x)$ must increase.
+The target quantile $Q_x(0.999)$ (dashed) lies above almost all data. Note also how wrong a single unconditional
+0.999 quantile (dotted) is: far too high for small $x$, far too low for large $x$.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_conditional.pdf}
+  \caption{Simulated data $Y=(1+3x^2)\,\abs{t_4}$. (a) The intermediate quantile $Q_x(0.8)$ is the threshold;
+  points above it (orange) are the exceedances. The target $Q_x(0.999)$ is above nearly all data and must be
+  extrapolated. (b) The excesses $z=y-Q_x(0.8)$ are the training data of step~2. Their spread grows with $x$,
+  which the network has to learn as a growing $\sigma(x)$.}
+  \label{fig:cond}
+\end{figure}
+
+\paragraph{How was $\sigma(\bx)$, $\xi(\bx)$ modelled before?} With linear functions, generalised additive models
+(smooth curves per covariate), kernel smoothing, or more recently gradient-boosted trees (GBEX) and random forests.
+These work for a handful of covariates, but they struggle with many covariates and they cannot naturally use
+structure such as time series (the order of the last ten days) or spatial neighbourhoods. Neural networks can,
+which is the motivation for EQRN.
+
+% ===========================================================================
+\section{Neural networks as distribution estimators}
+% ===========================================================================
+
+\subsection{A feed-forward network}
+
+A multilayer perceptron (MLP) is a function $g_{\cW}:\R^p\to\R^q$ built from layers (P7):
+\[
+  \bx^{(0)}=\bx,\qquad \bx^{(l)} = \sigma^{l}\bigl(W^l\bx^{(l-1)}+b^l\bigr),\quad l=1,\dots,L+1,\qquad g_{\cW}(\bx)=\bx^{(L+1)}.
+\]
+Each layer multiplies by a weight matrix $W^l$, adds a bias $b^l$ and applies a non-linear \emph{activation}
+$\sigma^l$ (e.g.\ $\tanh$ or ReLU) element-wise. The weights and biases are the parameters $\cW$. Number of layers,
+their widths and the activations are \emph{hyperparameters}. (Careful: the activation $\sigma^l$ has nothing to do
+with the GPD scale $\sigma$; this is the paper's notation.) With enough units such networks can approximate any
+reasonable function, which is the reason to use them.
+
+\subsection{Training}
+
+We need a loss $\ell(y, g_{\cW}(\bx))$ that measures how bad a prediction is, and we minimise the average loss over
+the training data (P8):
+\[
+  \hat\cW \in \argmin_{\cW}\ \frac1n\sum_{i=1}^n \ell\bigl(y_i, g_{\cW}(\bx_i)\bigr).
+\]
+In practice this is done by stochastic gradient descent (usually the Adam optimiser): split the data into small
+random \emph{mini-batches}, compute the gradient of the batch loss by back-propagation, take a small step, repeat.
+One pass over all data is an \emph{epoch}. Networks easily overfit, so the paper uses the usual safeguards:
+\begin{itemize}[itemsep=1pt]
+  \item hold out a \textbf{validation set}, compute the validation loss after every epoch, and \textbf{stop early}
+        when it no longer improves (keeping the best weights);
+  \item an \textbf{$L_2$ penalty} $\lambda\norm{\cW}^2$ added to the loss (for small networks) or dropout (for deep ones);
+  \item restarts from several random initialisations, keeping the best validation loss;
+  \item choose hyperparameters (layers, widths, $\lambda$, learning rate) by the validation loss.
+\end{itemize}
+
+\subsection{Networks that output a distribution}
+
+The key change of viewpoint: the network does not have to output a prediction of $y$. It can output the
+\textbf{parameters of a distribution} for $Y$ given $\bx$. If $Y\mid\bX=\bx$ has density $f(y;\theta)$ with
+$\theta=\theta(\bx)$, let the network output $g_{\cW}(\bx)=\theta(\bx)$ and use the negative log-likelihood
+$\ell(y,\theta)=-\log f(y;\theta)$ as the loss. Minimising the average loss is then maximum likelihood estimation
+where the parameters vary smoothly with $\bx$. This is called conditional density estimation or distribution
+regression. EQRN is exactly this, with the GPD as the distribution and $\theta=(\sigma,\xi)$, i.e.\ $q=2$ outputs.
+
+% ===========================================================================
+\section{EQRN for independent data, step by step}
+% ===========================================================================
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    node distance=0.5cm and 0.6cm,
+    box/.style={draw, rounded corners, align=center, font=\small, inner sep=4pt, minimum height=1.1cm},
+    arr/.style={-{Stealth}, thick}]
+  \node[box, fill=blue!8] (data) {training data\\$(\bx_i,y_i)_{i=1}^n$};
+  \node[box, fill=orange!12, right=of data] (qr) {\textbf{Step 1}\\quantile regression\\at level $\tau_0$\\(out of sample)};
+  \node[box, fill=orange!12, right=of qr] (exc) {keep only $y_i>\hat Q_{\bx_i}(\tau_0)$\\excesses\\$z_i = y_i-\hat Q_{\bx_i}(\tau_0)$};
+  \node[box, fill=green!12, right=of exc] (nn) {\textbf{Step 2}\\network $g_{\cW}$\\trained on $z_i$\\with GPD loss};
+  \draw[arr] (data) -- (qr);
+  \draw[arr] (qr) -- (exc);
+  \draw[arr] (exc) -- (nn);
+  \draw[arr, dashed] (qr.north) -- ++(0,0.45) -| node[pos=0.25, above, font=\scriptsize] {$\hat Q_{\bx_i}(\tau_0)$ is also an \emph{input} of the network} (nn.north);
+  % prediction row
+  \node[box, fill=blue!8, below=1.1cm of data] (newx) {new covariates $\bx$\\and a level $\tau$};
+  \node[box, fill=orange!12, right=of newx] (q0) {$\hat Q_{\bx}(\tau_0)$\\from step 1};
+  \node[box, fill=green!12, right=of q0] (par) {$(\hat\nu,\hat\xi)=g_{\hat\cW}(\bx,\hat Q_{\bx}(\tau_0))$\\$\hat\sigma=\hat\nu/(\hat\xi+1)$};
+  \node[box, fill=green!22, right=of par] (out) {$\hat Q_{\bx}(\tau)$ by \eqref{eq:condextrap}\\or $\hat\P(Y>Q\mid\bx)$\\by \eqref{eq:condtail}};
+  \draw[arr] (newx) -- (q0);
+  \draw[arr] (q0) -- (par);
+  \draw[arr] (par) -- (out);
+  \node[font=\small\itshape, anchor=east] at ($(data.west)+(-0.1,0)$) {fit:};
+  \node[font=\small\itshape, anchor=east] at ($(newx.west)+(-0.1,0)$) {predict:};
+\end{tikzpicture}
+\caption{EQRN for independent data (Algorithm~1 of the paper). Top: training. Bottom: prediction.}
+\label{fig:pipeline}
+\end{figure}
+
+\Cref{fig:pipeline} shows the whole procedure. We go through every piece.
+
+\subsection{Step 1: the intermediate quantile}
+
+Fit any classical quantile regression at level $\tau_0$: quantile random forests (GRF), a quantile regression
+neural network (QRN, an MLP trained with the check loss), gradient boosting, \dots{} At $\tau_0=0.8$ there are
+plenty of points above the quantile, so this is a well-posed problem.
+
+\paragraph{Why the fitted values must be out of sample.} For every training point we need
+$\hat Q_{\bx_i}(\tau_0)$, but we must not use the model that was fitted on point $i$ itself. A flexible model
+partly memorises its training points, so in-sample fitted quantiles lie too close to the observations. Then the
+excesses $z_i$ come out too few and too small, and step~2 learns a tail that is too light. The two standard
+fixes:
+\begin{itemize}[itemsep=1pt]
+  \item \textbf{out-of-bag} predictions of a random forest: each tree is trained on a subsample, so each point is
+        predicted only by trees that never saw it (one fit is enough);
+  \item \textbf{cross-fitting}: split the data into $K$ folds, fit on $K-1$ folds and predict the held-out fold,
+        rotating over all folds (needed for neural QRNs).
+\end{itemize}
+
+\paragraph{Choosing $\tau_0$.} A bias--variance trade-off. A higher $\tau_0$ makes the GPD approximation more accurate
+(the theorem holds as the threshold goes up) but leaves fewer exceedances, about $n(1-\tau_0)$, for step~2. A
+lower $\tau_0$ gives more data but a worse approximation. $\tau_0$ is \emph{not} tuned with the validation loss,
+because different $\tau_0$ give different sets of exceedances and the losses are not comparable. The paper uses
+$\tau_0=0.8$ and reports that results were not very sensitive to it, because the flexible network absorbs part of
+the approximation error.
+
+\subsection{Step 2: the exceedances}
+
+Keep the points above their threshold and compute the excesses:
+\[
+  \cI = \bigl\{i : y_i > \hat Q_{\bx_i}(\tau_0)\bigr\},\qquad z_i = y_i - \hat Q_{\bx_i}(\tau_0) > 0,\quad i\in\cI .
+\]
+By construction about $(1-\tau_0)n$ points, i.e.\ 20\% for $\tau_0=0.8$. By \eqref{eq:condtail}, given $\bx_i$,
+each $z_i$ is approximately $\mathrm{GPD}(\sigma(\bx_i),\xi(\bx_i))$. That is all the network needs: a set of
+pairs $(\bx_i, z_i)$ and a known distribution family.
+
+\subsection{Step 2: the GPD loss and the orthogonal reparametrisation}
+
+\paragraph{The plain GPD likelihood.} Differentiating $-$\eqref{eq:gpdsurv} with respect to $z$ gives the GPD density
+$f(z;\sigma,\xi)=\frac1\sigma\bigl(1+\xi z/\sigma\bigr)^{-1/\xi-1}$, so the negative log-likelihood of one excess is
+\[
+  -\log f(z;\sigma,\xi) = \log\sigma + \Bigl(1+\frac1\xi\Bigr)\log\Bigl(1+\xi\,\frac{z}{\sigma}\Bigr).
+\]
+One could let the network output $(\sigma,\xi)$ and minimise this. The paper found that this is unstable.
+
+\paragraph{Why it is unstable.} The estimates of $\sigma$ and $\xi$ are strongly entangled. A tail with a larger
+$\xi$ and a smaller $\sigma$ can fit the same data almost as well as one with a smaller $\xi$ and a larger
+$\sigma$. Formally, the Fisher information matrix (the expected curvature of the log-likelihood) of the GPD is
+\[
+  I(\sigma,\xi) = \frac{1}{(1+\xi)(1+2\xi)}
+  \begin{pmatrix} (1+\xi)/\sigma^2 & 1/\sigma\\ 1/\sigma & 2 \end{pmatrix},
+\]
+which has non-zero off-diagonal entries. The loss surface is then a long, tilted valley, and gradient descent
+zig-zags along it. Each output's gradient is pushed around by the other output's error.
+
+\paragraph{The fix.} Replace the scale by
+\[
+  \nu = \sigma\,(\xi+1), \qquad\text{equivalently}\qquad \sigma = \nu/(\xi+1),
+\]
+and let the network output $(\nu,\xi)$ instead. With this choice the off-diagonal entry of the Fisher
+information becomes exactly zero (Cox \& Reid, 1987; Chavez-Demoulin \& Davison, 2005): the two parameters are
+\emph{orthogonal}. In words, changing $\xi$ while holding $\nu$ fixed does not change the best value of $\nu$, to
+first order. The valley is no longer tilted, the gradients of the two outputs no longer interfere, and the
+estimates are (asymptotically) uncorrelated. The paper reports that this \enquote{significantly improves stability
+and convergence in every considered setting}. The result needs $\xi>-0.5$, the usual regularity condition for GPD
+likelihood estimation.
+
+Substituting $\sigma=\nu/(\xi+1)$ into the negative log-likelihood gives the loss actually used (P11):
+\begin{equation}
+  \lo(z;\nu,\xi) = \Bigl(1+\frac1\xi\Bigr)\log\Bigl\{1+\xi\,\frac{(\xi+1)\,z}{\nu}\Bigr\} + \log\nu - \log(\xi+1),
+  \label{eq:loss}
+\end{equation}
+and the network weights are the minimisers of the total loss over the exceedances (P10):
+\begin{equation}
+  \hat\cW \in \argmin_{\cW} \sum_{i\in\cI} \lo\bigl\{z_i;\ \hat\nu(\bx_i;\cW),\ \hat\xi(\bx_i;\cW)\bigr\}.
+  \label{eq:fit}
+\end{equation}
+This is nothing more than maximum likelihood for a GPD whose parameters are neural-network functions of $\bx$.
+
+\subsection{Step 2: the network}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    unit/.style={circle, draw, minimum size=0.55cm, inner sep=0pt, font=\scriptsize},
+    arr/.style={-{Stealth}, gray},
+    lab/.style={font=\small, align=center}]
+  % inputs
+  \foreach \i/\t in {1/$x_1$, 2/$\vdots$, 3/$x_p$, 4/{\tiny$\hat Q(\tau_0)$}} {
+    \node[unit, fill=blue!10] (in\i) at (0, -\i*0.8) {\t};
+  }
+  % hidden layers
+  \foreach \i in {1,...,5} { \node[unit] (h\i) at (2.3, -\i*0.8+0.4) {}; }
+  \foreach \i in {1,...,5} { \node[unit] (g\i) at (4.3, -\i*0.8+0.4) {}; }
+  \foreach \i in {1,...,4} \foreach \j in {1,...,5} \draw[arr] (in\i) -- (h\j);
+  \foreach \i in {1,...,5} \foreach \j in {1,...,5} \draw[arr] (h\i) -- (g\j);
+  % outputs
+  \node[unit, fill=green!15] (o1) at (6.4, -1.2) {$a_1$};
+  \node[unit, fill=green!15] (o2) at (6.4, -2.8) {$a_2$};
+  \foreach \j in {1,...,5} { \draw[arr] (g\j) -- (o1); \draw[arr] (g\j) -- (o2); }
+  \node[lab, anchor=west] (nu) at (7.2, -1.2) {$\nu = \exp(a_1) > 0$\\[-1pt]{\scriptsize (or a shifted SELU)}};
+  \node[lab, anchor=west] (xi) at (7.2, -2.8) {$\xi = 0.6\tanh(a_2)+0.1 \in(-0.5,\,0.7)$\\[-1pt]{\scriptsize (or a single constant)}};
+  \draw[-{Stealth}, thick] (o1) -- (nu);
+  \draw[-{Stealth}, thick] (o2) -- (xi);
+  \node[lab] at (0, 0.15) {inputs};
+  \node[lab] at (3.3, 0.85) {hidden layers};
+  \node[lab] at (6.4, 0.15) {raw outputs};
+  \node[lab, anchor=west] at (7.2, -4.0) {$\Rightarrow\ \sigma = \nu/(\xi+1)$, then \eqref{eq:condextrap}};
+\end{tikzpicture}
+\caption{The step-2 network for independent data. Inputs are the covariates plus the out-of-sample intermediate
+quantile. Two raw outputs pass through activations that keep $\nu$ positive and $\xi$ in a safe range.}
+\label{fig:net}
+\end{figure}
+
+\Cref{fig:net} shows the architecture. Three design choices matter.
+
+\paragraph{Output activations.} The last layer produces two unconstrained numbers $a_1,a_2$, which are mapped to
+valid parameters:
+\begin{itemize}[itemsep=1pt]
+  \item $\nu=\exp(a_1)$ (or a SELU shifted above zero), because the scale must be positive;
+  \item $\xi = 0.6\tanh(a_2)+0.1$, which lies in $(-0.5,0.7)$. This interval covers essentially all real
+        applications, and it prevents absurd shape values in the first epochs, when the network is still random.
+        Since the bound is strict, the regularity condition $\xi>-0.5$ is automatically satisfied.
+  \item Optional: a \textbf{constant shape}. If $\xi$ is believed to be the same for all $\bx$ (only the size of the
+        extremes changes, not the tail type), the $\xi$ output is made to depend only on a bias term. This
+        removes a lot of variance. In the paper's simulation, the best model had a constant shape.
+\end{itemize}
+
+\paragraph{The intermediate quantile as an extra input.} The network input is $(\bx_i,\hat Q_{\bx_i}(\tau_0))$
+instead of $\bx_i$ alone. Why help a flexible network with a feature computed from its own inputs? Step~2 only sees
+the ~20\% of points above the threshold. The other 80\% are thrown away, although they carry information about how
+risky a given $\bx$ is. $\hat Q_{\bx}(\tau_0)$ was learned from \emph{all} data and summarises \enquote{how high
+are values typically at this $\bx$}, a strong hint for how large the excesses will be. This is related to
+stacking in machine learning. It must again be out of sample, otherwise information about $y_i$ leaks into the
+input. The paper found it consistently and clearly improves accuracy, and that it also improves competitors such as
+GBEX.
+
+\paragraph{Model selection by validation deviance.} With real data the true extreme quantiles are unknown, so we
+cannot measure the error of $\hat Q_{\bx}(\tau)$. The check loss at $\tau=0.999$ is also useless, since almost no
+validation point lies above the quantile. The paper therefore uses the GPD loss \eqref{eq:loss} on the
+validation exceedances both for early stopping and to choose architectures and penalties. It measures how well the
+whole predicted tail distribution fits the held-out excesses, so it is the most reliable available proxy.
+
+\subsection{Algorithm and prediction}
+
+\begin{algorithm}[t]
+\caption{EQRN for independent observations (paraphrase of the paper's Algorithm~1)}
+\label{alg:iid}
+\begin{algorithmic}[1]
+\Require data $(\bx_i,y_i)_{i=1}^n$; intermediate model $\hat Q_{\cdot}(\tau_0)$ with out-of-sample predictions;
+  hyperparameters $\Theta$ (architecture, $\lambda$, learning rate, \dots)
+\Procedure{Fit}{}
+  \State $\cI \gets \{i : y_i > \hat Q_{\bx_i}(\tau_0)\}$;\quad $z_i \gets y_i-\hat Q_{\bx_i}(\tau_0)$ for $i\in\cI$
+  \State split $\cI$ randomly into training part $\mathcal T$ and validation part $\mathcal V$
+  \State initialise network weights $\hat\cW$
+  \For{epoch $e=1,\dots,E$}
+    \For{each mini-batch $\mathcal B\subset\mathcal T$}
+      \State $(\hat\nu_i,\hat\xi_i) \gets g_{\hat\cW}(\bx_i,\hat Q_{\bx_i}(\tau_0))$ for $i\in\mathcal B$
+      \State $\ell \gets \frac{1}{\abs{\mathcal B}}\sum_{i\in\mathcal B}\lo(z_i;\hat\nu_i,\hat\xi_i)$ \ (+ $L_2$ penalty)
+      \State update $\hat\cW$ by one gradient step on $\ell$ (back-propagation, Adam)
+    \EndFor
+    \State \textbf{stop} if the validation loss on $\mathcal V$ has not improved for a while
+  \EndFor
+  \State \Return $\hat\cW$ (best validation loss)
+\EndProcedure
+\Procedure{Predict}{$\bx,\tau$}
+  \State $(\hat\nu,\hat\xi) \gets g_{\hat\cW}(\bx,\hat Q_{\bx}(\tau_0))$;\quad $\hat\sigma\gets\hat\nu/(\hat\xi+1)$
+  \State \Return $\hat Q_{\bx}(\tau) = \hat Q_{\bx}(\tau_0) + \frac{\hat\sigma}{\hat\xi}\bigl[\bigl(\frac{1-\tau_0}{1-\tau}\bigr)^{\hat\xi}-1\bigr]$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\Cref{alg:iid} puts it together. Note that the network is trained \emph{once}, without fixing a target level
+$\tau$. Since it estimates the whole conditional tail, a single fitted model gives quantiles at any $\tau>\tau_0$
+(the 10-year and the 100-year level), exceedance probabilities $\P(Y>Q\mid\bx)$ for any $Q$ above the threshold
+via \eqref{eq:condtail}, and other tail summaries such as the expected shortfall.
+
+% ===========================================================================
+\section{EQRN for time series}
+% ===========================================================================
+
+\subsection{What changes}
+
+For forecasting, observations come in time order, $(\bx_t,y_t)$, $t=1,\dots,T$, and today depends on the recent
+past. The goal is the quantile of $Y$ at a future time $u$ given everything observed before (P12):
+\[
+  Q_{\tx_u}(\tau) = F^{-1}_{Y_u\mid\tX_u=\tx_u}(\tau),
+  \qquad \tx_u = \bigl\{(\bx_t,y_t)\bigr\}_{t<u}.
+\]
+Two practical choices make this manageable:
+\begin{itemize}[itemsep=1pt]
+  \item \textbf{A fixed window.} Use only the last $s$ time steps, $\tx_t=\{(\bx_j,y_j)\}_{j=t-s}^{t-1}$ ($s=10$ days in
+        the paper). The past values of $y$ itself are inputs too: yesterday's discharge (or yesterday's Dst) is
+        one of the best predictors.
+  \item \textbf{Recurrent networks} in both steps instead of an MLP, because the input is now a \emph{sequence}
+        of $s$ vectors whose order matters.
+\end{itemize}
+
+\subsection{Recurrent networks and LSTMs}
+
+A recurrent layer reads a sequence one step at a time and carries a \textbf{hidden state} $\bh_t$, a summary of
+everything read so far. The simplest version is $\bh_t=\tanh(W_{xh}\bx_t+W_{hh}\bh_{t-1}+b_h)$: the new
+summary is computed from the new input and the old summary, with the same weights at every step. Plain recurrent
+layers forget quickly and are hard to train (vanishing gradients). The \textbf{LSTM} (long short-term memory) layer
+adds a separate memory cell $\bm c_t$ and three \enquote{gates}, numbers between 0 and 1 computed from the input and
+the previous state (P9):
+\begin{itemize}[itemsep=1pt]
+  \item the \emph{forget gate} $\bm f_t$ decides how much of the old memory to keep,
+  \item the \emph{input gate} $\bm i_t$ decides how much of the new candidate information $\bm g_t$ to write,
+  \item the \emph{output gate} $\bm o_t$ decides how much of the memory to expose as the hidden state,
+\end{itemize}
+with $\bm c_t=\bm f_t\odot\bm c_{t-1}+\bm i_t\odot\bm g_t$ and $\bh_t=\bm o_t\odot\tanh(\bm c_t)$.
+So the network can learn things like \enquote{remember that it rained heavily four days ago, the soil is still
+wet}. The GRU is a slightly simpler variant with two gates. Layers can be stacked. After the last step, the final
+hidden state goes through a dense layer to the outputs (\cref{fig:lstm}).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    cell/.style={draw, rounded corners, fill=yellow!15, minimum width=1.25cm, minimum height=0.8cm, font=\small},
+    inp/.style={circle, draw, fill=blue!10, inner sep=1pt, font=\scriptsize, minimum size=0.95cm, align=center},
+    arr/.style={-{Stealth}, thick}]
+  \node[cell] (c1) at (0,0) {LSTM};
+  \node[cell] (c2) at (2.5,0) {LSTM};
+  \node at (4.4,0) {$\cdots$};
+  \node[cell] (c3) at (6.3,0) {LSTM};
+  \node[inp] (x1) at (0,-1.55) {day\\$t-s$};
+  \node[inp] (x2) at (2.5,-1.55) {day\\$t-s+1$};
+  \node[inp] (x3) at (6.3,-1.55) {day\\$t-1$};
+  \foreach \k in {1,2,3} \draw[arr] (x\k) -- (c\k);
+  \draw[arr] (c1) -- node[above, font=\scriptsize] {$\bh,\bm c$} (c2);
+  \draw[arr] (c2) -- (3.9,0);
+  \draw[arr] (4.9,0) -- (c3);
+  \node[draw, rounded corners, fill=green!15, font=\small, align=center] (d) at (9.0,0) {dense\\layer};
+  \draw[arr] (c3) -- node[above, font=\scriptsize] {$\bh_{t-1}$} (d);
+  \node[font=\small, align=left, anchor=west] (o) at (10.1,0) {$\hat\nu(\tx_t)$\\$\hat\xi(\tx_t)$};
+  \draw[arr] (d) -- (o);
+  \node[font=\scriptsize] at (3.15,-2.55)
+    {each day's input vector: covariates $\bx_j$, observed $y_j$ and intermediate quantile $\hat Q_{\tx_j}(\tau_0)$};
+\end{tikzpicture}
+\caption{The step-2 network for time series: an LSTM reads the last $s$ days in order, and a dense layer maps its
+final hidden state to the GPD parameters of the next day $t$.}
+\label{fig:lstm}
+\end{figure}
+
+\subsection{The two steps for time series}
+
+\paragraph{Step 1: recurrent quantile regression.} The intermediate quantile $\hat Q_{\tx_t}(\tau_0)$ is
+estimated by a recurrent QRN: LSTM layers reading the window, a dense output layer, trained with the check loss at
+$\tau_0$. In the paper's experiments this clearly beat quantile random forests when the data were serially
+dependent.
+
+\paragraph{Step 2: recurrent GPD network.} The exceedances are the days with $y_t>\hat Q_{\tx_t}(\tau_0)$, with
+excesses $z_t=y_t-\hat Q_{\tx_t}(\tau_0)$. A recurrent network $\tilde g_{\cW}$ outputs $(\nu,\xi)$ and is
+trained with the same loss \eqref{eq:loss}. As in the independent case, the intermediate quantiles are added to
+the input. The paper preferred adding the \emph{whole sequence} of past intermediate quantiles, so that each day in
+the window is described by $(\bx_j,y_j,\hat Q_{\tx_j}(\tau_0))$, rather than only the current one.
+
+\paragraph{Sequential validation.} The validation set must be a later block of time, not a random subset. Days
+close in time are similar, so a random split would let the model \enquote{see} the validation days through their
+neighbours and would make the validation loss far too optimistic.
+
+\paragraph{Forecasting.} At a new time $u$ we feed in the last $s$ days, $\tx_u$, and get
+$\hat Q_{\tx_u}(\tau_0)$, $\hat\nu(\tx_u)$, $\hat\xi(\tx_u)$, hence the full predicted tail for day $u$
+(Algorithm~2 in the paper). The model is not refitted when used: a forecast is a single forward pass (under a
+second on a laptop in the paper).
+
+\begin{example}[Worked example: two forecasts from the same model (illustrative numbers, $\tau_0=0.8$)]
+Suppose $Y$ is tomorrow's storm strength in nT, and the fitted models give, for two different days:
+\begin{center}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & $\hat Q(0.8)$ & $\hat\nu,\ \hat\xi$ & $\hat\sigma=\hat\nu/(\hat\xi+1)$ & $\hat Q(0.999)$ & $\hat\P(Y>250)$\\
+\midrule
+quiet day  & 15 & $10,\ 0.3$ & 7.7  & 115 & $8.8\times10^{-5}$\\
+active day & 40 & $33,\ 0.3$ & 25.4 & 370 & $3.1\times10^{-3}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+For the active day: $\hat Q(0.999)=40+\frac{25.4}{0.3}\bigl(200^{0.3}-1\bigr)=40+84.6\cdot3.90\approx370$, and
+$\hat\P(Y>250)=0.2\,\bigl(1+0.3\cdot\frac{210}{25.4}\bigr)^{-1/0.3}\approx0.0031$. The probability of exceeding the
+fixed danger level 250 is about 36 times higher than on the quiet day. Dividing such a probability by the
+unconditional (climatological) probability of the same level gives the \textbf{probability ratio} that the paper uses
+as a warning index.
+\end{example}
+
+% ===========================================================================
+\section{How to check the model}
+% ===========================================================================
+
+Because the truth is unknown in real data, the paper relies on three checks.
+\begin{enumerate}[itemsep=1pt]
+  \item \textbf{Validation deviance} \eqref{eq:loss} over the epochs, compared with simple baselines. Most useful is the
+        \emph{semi-conditional} model, where the threshold depends on $\bx$ but $\sigma$ and $\xi$ are constants.
+        If EQRN cannot beat it, the network has learned nothing beyond step 1.
+  \item \textbf{Calibration by counting exceedances.} If the predicted quantiles are right, the fraction of test days
+        above them must match the level:
+        \[
+          \E\sum_{t=1}^T\mathds{1}\bigl\{Y_t>Q_{\tx_t}(\tau)\bigr\}=(1-\tau)\,T .
+        \]
+        So for a grid of $\tau$ we count how many test days exceed $\hat Q_{\tx_t}(\tau)$ and compare with
+        $(1-\tau)T$. This works even when the quantile changes every day, and it is the main real-data diagnostic
+        (paper Figure~7, right). The counts at very high $\tau$ are small and noisy.
+  \item \textbf{Case studies and warning rules}: inspect the forecasts before known events, and count warnings
+        issued and events caught by a rule such as \enquote{probability ratio $>100$}.
+\end{enumerate}
+On simulated data, where the true quantiles are known, the paper also uses the root mean squared error of
+$\hat Q_{\bx}(\tau)$ for each $\tau$.
+
+% ===========================================================================
+\section{What the paper found}
+% ===========================================================================
+
+\paragraph{Simulation (time series).} $T=7000$ points from an ARCH-type model, where the volatility of $Y_t$ depends on the
+squares of the last five $Y$ and $X$ values. The true tail is light ($\xi=0$), and $s=10$, $\tau_0=0.8$. Competitors
+were an unconditional GPD, the semi-conditional GPD, generalised random forests (no extrapolation), EXQAR (linear
+extreme quantile autoregression), EGAM (generalised additive GPD model) and GBEX (gradient-boosted GPD). All were given
+the same inputs and the same intermediate quantiles. The hyperparameter grid for EQRN covered LSTM or GRU, 1--3 layers,
+widths 32--256, $L_2$ penalties $0$ to $10^{-3}$ and constant or varying shape. Results:
+\begin{itemize}[itemsep=1pt]
+  \item At $\tau=\tau_0$ all GPD methods are equal, since they share the threshold. As $\tau$ grows the errors
+        fan out, and EQRN has the lowest RMSE at every level, with the gap growing in $\tau$.
+  \item The best model was small: one LSTM layer of width 128, constant shape, $\lambda=10^{-4}$. The penalty trades a
+        little bias at the largest quantiles for much less variance.
+  \item The semi-conditional model does badly: making the GPD parameters depend on the covariates matters.
+\end{itemize}
+
+\paragraph{Application: flood risk on the Aare in Bern.} Daily mean discharge at Bern--Schönau, 1930--2014 (31\,046
+days). Covariates ($p=7$): discharge at one upstream station and precipitation at six stations. With $y$ itself that
+is 8 variables per day over a window of $s=10$ days. Seasonality is not removed, the covariates carry it.
+\begin{itemize}[itemsep=1pt]
+  \item \textbf{Split}: train on 1930--1958 only (10\,349 days; first three quarters for fitting, last quarter for validation), test on
+        1958--2014 (20\,697 days) with no refitting. This deliberately tests whether the model copes with a
+        changing climate it has never seen. Classical return levels fitted on 1930--1958 are exceeded repeatedly after
+        1999.
+  \item \textbf{Models}: step 1 a recurrent QRN with two LSTM layers of width 256; step 2 an EQRN with two LSTM layers of width 16;
+        both with $\lambda=10^{-6}$, $\tau_0=0.8$. Training took under 15 minutes.
+  \item \textbf{Validation}: within a few epochs EQRN beats the semi-conditional model, so the tail really changes with the
+        covariates. On the test set the exceedance counts are close to the expected ones, slightly too many.
+  \item \textbf{August 2005 flood} (largest on record): on 21 August, the day before the first exceedance of the static 100-year
+        level $Q^{100}$, the forecast probability of exceeding it the next day was 920 times the unconditional
+        probability. The official hydrological forecasts at the time warned too late.
+  \item \textbf{Warning rule} \enquote{probability ratio $>100$}: caught all four clusters of $Q^{100}$ exceedances in the test period in
+        advance, with on average 1.3 warnings per year.
+\end{itemize}
+
+\paragraph{Limitations stated by the authors.} Neural networks are hard to interpret (feature-importance tools
+could help); there are no confidence intervals for the predicted quantiles yet (conformal methods are a possible
+route); and more physical inputs (soil moisture, precipitation forecasts) would likely improve the forecasts.
+
+% ===========================================================================
+\section{What this means for the geomagnetic storm project}
+% ===========================================================================
+
+The project primer (\texttt{docs/primer/geomagnetic\_storms\_primer.md}) already sets the target in the same form as the
+paper. The analogy is close:
+
+\begin{center}
+\begin{tabular}{@{}p{0.27\textwidth}p{0.32\textwidth}p{0.33\textwidth}@{}}
+\toprule
+ & Paper (floods) & This project (storms)\\
+\midrule
+Response $Y_t$ & daily mean discharge at Bern & $-\min\mathrm{Dst}$ over the next UT day (nT)\\
+Covariates & upstream discharge, rain at 6 stations & daily summaries of OMNI solar wind (Bz, speed, density, V$\cdot$Bs), sunspots\\
+Past response as input & yes, in the window & yes: today's storm strength is the strongest single predictor\\
+Data size & 31\,046 days & about 11\,588 usable days\\
+Unconditional tail & -- & heavy, $\hat\xi\approx0.31$ (primer)\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Concrete consequences when we set up EQRN:
+\begin{itemize}[itemsep=1pt]
+  \item \textbf{Step 1} at $\tau_0=0.8$ leaves about 2\,300 exceedances in the whole record, and fewer for training. That is
+        enough for a small network but argues for small architectures, a strong $L_2$ penalty and probably a constant
+        shape $\xi$ at first. The activation bound $\xi<0.7$ is not a problem for $\hat\xi\approx0.3$.
+  \item \textbf{Window}: storms build up and decay over 1--3 days, so a window of a few days is a natural start.
+  \item \textbf{Splits} must be blocks in time, and every block needs some large storms. The primer shows that a naive
+        70/15/15 split puts no storm below $-200$\,nT in the validation set (solar minimum). A validation set without
+        extremes cannot select a tail model.
+  \item \textbf{Return levels}: with one value per day, $\tau=0.999$ corresponds to roughly a 3-year storm day and
+        $\tau=1-1/3650\approx0.99973$ to a 10-year storm day.
+  \item \textbf{Checks}: exceedance-count calibration on the test block, the semi-conditional model as baseline, and
+        case studies such as the November 2003 and May 2024 storms. The primer notes that some of the largest storms
+        follow quiet days (the CME had not reached L1 yet), so the forecast tail on quiet days must stay wide enough.
+  \item \textbf{Software}: the authors' R package \texttt{EQRN} (\url{https://github.com/opasche/EQRN}) implements both
+        algorithms. In Python the method is two small PyTorch models plus the loss \eqref{eq:loss}.
+\end{itemize}
+
+% ===========================================================================
+\section*{Glossary}
+% ===========================================================================
+\begin{description}[itemsep=1pt, font=\normalfont\bfseries]
+  \item[Quantile $Q(\tau)$] value exceeded with probability $1-\tau$.
+  \item[Conditional quantile $Q_{\bx}(\tau)$] the same, given covariates $\bx$.
+  \item[Return level $Q^T$] value exceeded once every $T$ years on average, $Q(1-1/(n_YT))$.
+  \item[Intermediate level $\tau_0$] high enough for the tail approximation, low enough to have data above it (e.g.\ 0.8).
+  \item[Exceedance, excess] a point with $y>Q_{\bx}(\tau_0)$, and its distance $z=y-Q_{\bx}(\tau_0)$ above the threshold.
+  \item[GPD] generalised Pareto distribution, the limit law of excesses; parameters scale $\sigma$ and shape $\xi$.
+  \item[Shape $\xi$] tail heaviness: $>0$ heavy (power law), $=0$ exponential, $<0$ bounded.
+  \item[$\nu=\sigma(\xi+1)$] orthogonal scale parameter; makes the network training stable.
+  \item[Check loss $\rho_\tau$] loss whose minimiser is the $\tau$-quantile.
+  \item[Deviance] negative log-likelihood, here the GPD loss \eqref{eq:loss}.
+  \item[QRN / EQRN] quantile regression network (step 1) / extreme quantile regression network (step 2).
+  \item[LSTM, GRU] recurrent network layers with gates that can remember information over many time steps.
+  \item[Semi-conditional model] threshold depends on $\bx$, GPD parameters constant; the key baseline.
+\end{description}
+
+\section*{References}
+{\small
+\begin{itemize}[leftmargin=*, itemsep=1pt, label={}]
+  \item Chavez-Demoulin, V. and Davison, A.\,C. (2005). Generalized additive modelling of sample extremes.
+        \emph{J.\ R.\ Stat.\ Soc.\ C}, 54(1), 207--222.
+  \item Cox, D.\,R. and Reid, N. (1987). Parameter orthogonality and approximate conditional inference.
+        \emph{J.\ R.\ Stat.\ Soc.\ B}, 49, 1--39.
+  \item Hochreiter, S. and Schmidhuber, J. (1997). Long short-term memory. \emph{Neural Computation}, 9(8), 1735--1780.
+  \item Koenker, R. and Bassett, G. (1978). Regression quantiles. \emph{Econometrica}, 46(1), 33--50.
+  \item Pasche, O.\,C. and Engelke, S. (2024). Neural networks for extreme quantile regression with an application to
+        forecasting of flood risk. \emph{Ann.\ Appl.\ Stat.}, 18(4), 2818--2839.
+  \item Pickands, J. (1975). Statistical inference using extreme order statistics. \emph{Ann.\ Statist.}, 3(1), 119--131.
+\end{itemize}
+}
+
+\end{document}

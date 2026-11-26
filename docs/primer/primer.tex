@@ -1,0 +1,602 @@
+% !TEX program = pdflatex
+% !TEX TS-program = pdflatex
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% Encoding, language and typography
+% ---------------------------------------------------------------------------
+\usepackage[T1]{fontenc}        % proper 8-bit font encoding
+\usepackage{lmodern}            % scalable Latin Modern fonts
+\usepackage[english]{babel}     % language rules (hyphenation, also used by spell checkers)
+\usepackage{csquotes}           % correct quotation marks: \enquote{...}
+\usepackage{microtype}          % better justification and spacing
+\usepackage{setspace}           % line spacing control
+\setstretch{1.1}
+
+% ---------------------------------------------------------------------------
+% Page layout and headers
+% ---------------------------------------------------------------------------
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{Geomagnetic storms project --- Data primer}
+\fancyfoot[C]{\thepage\ of \pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\headheight}{14pt}
+
+% ---------------------------------------------------------------------------
+% Mathematics
+% ---------------------------------------------------------------------------
+\usepackage{amsmath}            % core math environments
+\usepackage{amssymb}            % extra symbols (\mathbb, \nexists, ...)
+\usepackage{amsfonts}
+\usepackage{mathtools}          % fixes and extensions to amsmath
+\usepackage{bm}                 % bold math symbols: \bm{\beta}
+\usepackage{dsfont}             % indicator function \mathds{1}
+
+\DeclareMathOperator{\Var}{Var}
+\DeclareMathOperator{\Cov}{Cov}
+\DeclareMathOperator{\Bias}{Bias}
+\DeclareMathOperator{\argmin}{arg\,min}
+\DeclareMathOperator{\argmax}{arg\,max}
+\DeclareMathOperator{\sign}{sign}
+\DeclarePairedDelimiter{\abs}{\lvert}{\rvert}
+\DeclarePairedDelimiter{\norm}{\lVert}{\rVert}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\bX}{\bm{X}}
+\newcommand{\by}{\bm{y}}
+\newcommand{\bbeta}{\bm{\beta}}
+\newcommand{\bhbeta}{\hat{\bm{\beta}}}
+\newcommand{\bx}{\bm{x}}
+
+% ---------------------------------------------------------------------------
+% Figures, tables, lists
+% ---------------------------------------------------------------------------
+\usepackage{graphicx}
+\usepackage{tikz}               % the Sun--Earth diagram
+\usetikzlibrary{arrows.meta,decorations.markings}
+\usepackage{booktabs}           % professional tables
+\usepackage{enumitem}           % customizable lists
+\usepackage{tabularx}           % tables with a stretching text column
+\usepackage[font=small,labelfont=bf]{caption}
+\graphicspath{{figures/}}
+\setlist{itemsep=1pt,topsep=3pt}
+
+% True/False answer labels
+\newcommand{\True}{\textbf{TRUE}}
+\newcommand{\False}{\textbf{FALSE}}
+
+% ---------------------------------------------------------------------------
+% Hyperlinks and cross-references (load last)
+% ---------------------------------------------------------------------------
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\hypersetup{
+  pdftitle={Forecasting extreme geomagnetic storms: the data, the target and why extremes matter},
+  pdfauthor={Christian Ulrik Niekrenz},
+  pdfsubject={Geomagnetic storms project}
+}
+
+% ===========================================================================
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries Forecasting extreme geomagnetic storms}\\[0.3em]
+  {\large The data, the target, and why we need a method for extremes}\\[0.6em]
+  \textbf{Name:} Christian Ulrik Niekrenz \qquad
+  \textbf{Student ID:} 21435375 \qquad 25 November 2026
+\end{center}
+
+\noindent\textit{All numbers and figures come from the NASA OMNI2 hourly files in \texttt{data/omni}
+(1995 to November 2026). They are made by \texttt{docs/primer/make\_figures.py}, which uses the same
+loading and cleaning as \texttt{explore\_omni.ipynb}.}
+
+% ===========================================================================
+\section{The physical picture in one page}
+
+The Sun constantly blows out a stream of charged particles, the \emph{solar wind}, at 300--800\,km/s.
+The wind drags the Sun's magnetic field with it, the \emph{interplanetary magnetic field} (IMF).
+Normally Earth's own magnetic field, the \emph{magnetosphere}, deflects the wind around us.
+
+A geomagnetic storm happens when a lot of solar-wind energy gets \emph{into} the magnetosphere for many hours.
+The key is the direction of the IMF. Its north--south component is called $B_z$.
+When $B_z$ points \emph{south} ($B_z<0$), it is opposite to Earth's field on the day side.
+The two fields then connect (\enquote{magnetic reconnection}, \cite{dungey1961}),
+and energy and particles flow into the magnetosphere.
+The energy builds up the \emph{ring current}: ions circling Earth at about 3--8 Earth radii.
+This current creates a magnetic field that points opposite to Earth's own field.
+So, during a storm, the magnetic field measured at the ground near the equator gets \emph{weaker}.
+\textbf{How much weaker is what we measure and what we want to predict.}
+
+The largest storms almost always come from \emph{coronal mass ejections} (CMEs):
+huge clouds of magnetised plasma thrown off the Sun, which reach Earth after 1--4 days.
+A fast CME often has a long stretch of strong southward $B_z$ inside it.
+Weaker, recurring storms come from fast wind out of coronal holes, which return every 27 days as the Sun rotates.
+\Cref{fig:diagram} puts the whole chain in one picture. \Cref{fig:may2024} shows a real storm, and
+\cref{sec:phases} explains how to read it.
+
+\begin{figure}[t]
+  \centering
+  \input{figures/sun_earth_diagram.tex}
+  \caption{From a solar storm to a weaker field at the ground (not to scale). The row of boxes follows the path
+  step by step. \textbf{(1)} A solar storm: a coronal mass ejection (CME) leaves the Sun, a fast cloud of plasma
+  that carries a strong interplanetary magnetic field (IMF). \textbf{(2)} Spacecraft at L1 measure the field and
+  the wind about an hour before they reach Earth; these are our covariates. \textbf{(3)} The wind is slowed down at
+  the \emph{bow shock} and meets the \emph{magnetopause}, the boundary of the \emph{magnetosphere} (the region
+  ruled by Earth's field, blue lines). When the IMF points south, it is opposite to Earth's northward field there,
+  the two fields reconnect, and energy enters. \textbf{(4)} The energy fills the ring current around Earth (red
+  dashed). \textbf{(5)} The ring current's field points against Earth's own field, so magnetometers on the ground
+  near the equator measure a weaker field: Dst becomes negative. This is our target.}
+  \label{fig:diagram}
+\end{figure}
+
+% ===========================================================================
+\section{Why storms matter on Earth, and why we forecast them}\label{sec:impacts}
+
+\subsection{How a storm reaches the ground}
+
+The ring current circles Earth tens of thousands of kilometres above our heads, so why should anyone on the ground care? Because the same
+energy that fills the ring current also drives strong electric currents in the upper atmosphere (the ionosphere,
+100--1000\,km up) and heats it. Every modern technology that uses long conductors, radio signals through the
+ionosphere or satellites in low orbit feels this. The main routes are:
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.7cm}
+  >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+System & What the storm does & What can go wrong \\
+\midrule
+Power grids & The field at the ground changes quickly. By Faraday's law this induces an electric field in the Earth,
+  up to several volts per kilometre in large storms. Long lines connect points hundreds of km apart, so a slowly
+  varying, almost direct current (\emph{geomagnetically induced current}, GIC) flows through the lines and the
+  grounded transformers. &
+  Transformers are built for alternating current. The extra direct current saturates their iron cores: they
+  overheat, distort the voltage and draw extra power. Protection then trips equipment, which can cascade into a
+  blackout. Very large transformers can be damaged and take many months to replace. \\
+Satellites in low orbit & The heated upper atmosphere expands. At 200--600\,km the air density can rise by tens of
+  percent in a moderate storm and by a factor of two or more in a large one. & More drag: satellites sink faster,
+  orbit predictions and collision warnings become unreliable, and newly launched satellites at low altitude can
+  re-enter. \\
+Satellite electronics & More energetic electrons in the radiation belts. & Charging and discharges, electronics
+  errors, lost satellites. \\
+GPS and radio & The ionosphere becomes patchy and turbulent. & Position errors and loss of signal for GPS; HF radio
+  fades out at high latitudes, so flights over the poles are rerouted. \\
+Pipelines, railways, telegraphs & The same induced electric field. & Pipelines corrode faster; railway signals
+  can show false states; in 1859 telegraph lines failed. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+How does this connect to Dst? Dst measures the \emph{global} size of a storm, while the damage at one place depends
+on how fast the \emph{local} field changes. The two are not the same, but they go together: in a large storm the
+aurora and its strong currents move from the polar regions towards the mid-latitudes, where most people, grids and
+pipelines are. This is why historical storms are compared by their Dst, and why a forecast of Dst is a useful first
+measure of risk. The ground conditions matter too: on poorly conducting rock, such as the Canadian Shield under
+Qu\'ebec, the same storm induces a larger electric field.
+
+\subsection{Storms that did damage}
+
+\begin{itemize}
+  \item \textbf{September 1859, the Carrington storm.} Aurora was seen at tropical latitudes. Telegraph systems in
+  Europe and North America failed, operators got electric shocks, and some lines kept working with their batteries
+  disconnected, powered only by the induced current~\cite{boteler2006}. Estimated Dst: between about $-850$\,nT
+  \cite{siscoe2006} and $-1760$\,nT~\cite{tsurutani2003}.
+  \item \textbf{March 1989.} The Hydro-Qu\'ebec grid collapsed in about 90 seconds and six million people were
+  without power for nine hours. In the United States a large transformer at the Salem nuclear plant was damaged
+  \cite{boteler2019}. Dst reached $-589$\,nT, beyond anything in our data.
+  \item \textbf{October 2003, the \enquote{Halloween} storms.} GIC caused a blackout of about 50{,}000 customers in
+  Malm\"o, Sweden~\cite{pulkkinen2005}. Day 20 November 2003, a few weeks later, is the largest in our record
+  ($-422$\,nT).
+  \item \textbf{July 2012, the near miss.} A CME as strong as the Carrington one left the Sun on the side facing
+  away from Earth. Had it erupted about a week earlier, it would have hit us~\cite{baker2013}.
+  \item \textbf{February 2022.} A \emph{moderate} storm increased drag enough to destroy 38 newly launched Starlink
+  satellites~\cite{dang2022}.
+  \item \textbf{May 2024, the Gannon storm} ($-406$\,nT, \cref{fig:may2024}). Aurora was seen far into the
+  mid-latitudes and drag rose across low Earth orbit. The size and duration of the storm were poorly predicted,
+  even one day ahead~\cite{parker2024}.
+\end{itemize}
+
+\noindent The pattern is clear: \textbf{the damage comes from the few largest storms}, and our exposure is growing.
+There are far more satellites in low orbit than in 2003, and power grids, payment systems and mobile networks all
+rely on GPS timing. Estimates of the cost of a Carrington-sized storm today vary widely, but reach hundreds of
+billions of dollars or more, mostly from long blackouts~\cite{eastwood2017}. Using a power-law tail, the same idea as in
+\cref{sec:extremes}, Riley~\cite{riley2012} put the chance of a Carrington-sized storm within a decade at about 12\%.
+
+\subsection{Why a forecast helps}
+
+A warning only helps if there is time to act on it. With several hours to a day of notice, grid operators can
+postpone maintenance, bring lines back into service, reduce long-distance power transfers and start reserve
+generators. Satellite operators can postpone launches, plan orbit-raising manoeuvres and put sensitive
+instruments into a safe mode. Airlines can plan routes away from the poles.
+
+The warnings available today have a gap. Spacecraft at L1 (\cref{fig:diagram}) measure the solar wind that will
+hit Earth, but only \textbf{30--60 minutes} before it arrives. Telescopes see a CME leave the Sun \textbf{1--4 days}
+in advance, but the arrival time is uncertain by many hours, and the most important quantity, the direction of
+$B_z$ inside the CME, is unknown until it passes L1. Our project sits in between: \textbf{a one-day-ahead risk
+statement} of the form \enquote{given today, there is a 1-in-100 chance that tomorrow's storm exceeds $X$\,nT}.
+An operator plans for this upper bound, not for the average day.
+
+% ===========================================================================
+\section{The data: what we measure and how}
+
+\subsection{Where the numbers come from}
+
+\textbf{OMNI2} is a NASA dataset (Space Physics Data Facility, NASA Goddard) that puts the solar wind and
+geomagnetic indices into one table with \textbf{one row per hour}~\cite{king2005}.
+Each yearly file \texttt{omni2\_YYYY.dat} is a plain text file. Every line is one hour and holds 55 numbers
+separated by spaces. The format file \texttt{data/omni/omni2.text} calls these numbers \enquote{words} and numbers them
+1 to 55. For example, the line for the peak of the May 2024 storm reads, with most words left out,
+\begin{center}
+\small
+\begin{tabular}{@{}cccccc c c c c c c@{}}
+\texttt{2024} & \texttt{132} & \texttt{2} & \texttt{2601} & \texttt{51} & \texttt{52} & \ldots &
+  \texttt{-20.5} & \ldots & \texttt{738.} & \ldots & \texttt{-406} \ldots \\
+\scriptsize word 1 & \scriptsize 2 & \scriptsize 3 & \scriptsize 4 & \scriptsize 5 & \scriptsize 6 & &
+  \scriptsize 17 & & \scriptsize 25 & & \scriptsize 41 \\
+\end{tabular}
+\end{center}
+Words 1--3 are the year, the day of the year and the hour (day 132 = 11 May, 02:00 UT). Words 5--6 say which
+spacecraft measured the wind (51/52 = Wind). Words 9--38 are all the solar-wind measurements: the magnetic field
+(its size, its three components in two coordinate systems and their standard deviations), and the plasma
+(temperature, density, speed, flow direction, pressure, and quantities derived from them). Words 39--55 are
+geomagnetic and solar indices, among them Dst (word 41). \textbf{We use only four of the 55 words}: the field
+strength $|B|$ (word 9), $B_z$ in GSM (word 17), the speed $V$ (word 25) and Dst (word 41).\footnote{In Python we count
+from 0, so the code reads these as columns 8, 16, 24 and 40.} From 1995 to November 2026 there are 279{,}421 hours.
+
+The solar wind is measured by spacecraft near the \textbf{L1 Lagrange point}, about 1.5 million km from Earth
+towards the Sun (\cref{fig:diagram}). In our files 83\% of the hours come from the \emph{Wind} spacecraft and 16\%
+from \emph{ACE}. The wind needs about 30--60 minutes to travel from L1 to Earth. OMNI therefore \emph{time-shifts}
+every measurement to the moment it reaches the nose of Earth's bow shock~\cite{king2005}. So each row says what was
+\emph{hitting Earth} in that hour, next to the Dst measured on the ground in the same hour.
+
+Missing values are written as runs of 9s that fill the field, for example \texttt{999.9} for $B_z$ or
+\texttt{99999} for Dst. The notebook turns these into \texttt{NaN}. $B_z$ or $V$ is missing in less than 3\% of the hours in every
+year except the current year 2026 (10\%). Dst itself has no gaps.
+
+\subsection{The four hourly measurements we use}
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}l l l X@{}}
+\toprule
+Name & Word & Unit & Meaning and how it is measured \\
+\midrule
+Dst & 41 & nT & Ring-current strength. Average drop of the horizontal field at four low-latitude
+  observatories on the ground (\cref{sec:dst}). \textbf{Negative = storm.} \\
+$B_z$ & 17 & nT & North--south component of the IMF in GSM coordinates, from a magnetometer at L1.
+  \textbf{Negative (southward) = energy gets in.} \\
+$|B|$ & 9 & nT & Strength of the IMF, whatever its direction, from the same magnetometer. CMEs carry strong
+  fields, so a large $|B|$ means a lot of field that \emph{could} turn south. \\
+$V$ & 25 & km/s & Solar-wind speed, from a plasma instrument at L1. Faster wind brings more energy per hour. \\
+\midrule
+$V\cdot B_s$ & -- & mV/m & Computed by us from $V$ and $B_z$: $V\cdot B_s$ with $B_s=\max(-B_z,0)$, times $10^{-3}$.
+  The energy-input (\enquote{coupling}) measure of Burton et al.~\cite{burton1975}. It is zero when $B_z$ points
+  north and large when the wind is fast \emph{and} $B_z$ is strongly south. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Why GSM coordinates?}
+GSM (geocentric solar magnetospheric) has the $x$-axis pointing from Earth to the Sun and the $z$-axis along
+the projection of Earth's magnetic dipole axis. In this frame, $B_z<0$ means \enquote{opposite to Earth's
+field}, which is exactly the condition for reconnection. The same field in a frame that ignores the dipole tilt
+would give a less useful $B_z$.
+
+\subsection{The Dst index}\label{sec:dst}
+
+Dst (\enquote{disturbance storm time}) was defined by Sugiura~\cite{sugiura1964} and is produced every hour by
+the World Data Center for Geomagnetism in Kyoto~\cite{nose2015}. It uses four observatories close to the
+magnetic equator: Hermanus (South Africa), Kakioka (Japan), Honolulu (USA) and San Juan (Puerto Rico).
+For each observatory, Kyoto takes the horizontal component of the field and subtracts a quiet-time baseline
+(the slow change of Earth's main field and the normal daily variation). It then corrects for latitude and
+averages the four stations. What remains is mainly the field of the ring current, seen from all around the globe.
+
+Three practical points matter for us:
+\begin{itemize}
+  \item \textbf{Scale.} Quiet values sit between about $-20$ and $+10$\,nT. Storms are classified as moderate
+  ($-50$ to $-100$\,nT), intense (below $-100$\,nT)~\cite{gonzalez1994} and, informally, super storms (below about
+  $-250$\,nT). In our record 3.7\% of hours are below $-50$\,nT, 0.56\% below $-100$\,nT and only 0.03\% below
+  $-250$\,nT.
+  \item \textbf{Positive spikes} come from a sudden jump in solar-wind pressure, for example a CME shock, which
+  squeezes the magnetosphere and strengthens the field for a short time. They are not storms.
+  \item \textbf{Versions.} Kyoto publishes \emph{final}, \emph{provisional} and \emph{real-time} Dst.
+  Recent years in OMNI use the provisional or real-time values, which can still change by a few nT~\cite{nose2015}.
+\end{itemize}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_record.pdf}
+  \caption{The whole record. (a) Hourly Dst with the storm classes. The largest storm is $-422$\,nT
+  on 20 November 2003. (b) Sunspot number. Storms cluster around the maxima of the solar cycle (2000--2005,
+  2012--2015, 2023--2026). The minimum around 2008--2010 has almost no intense storms.}
+  \label{fig:record}
+\end{figure}
+
+\subsection{Reading one storm: the three phases}\label{sec:phases}
+
+\Cref{fig:may2024} shows the May 2024 storm (the \enquote{Gannon storm}), the largest since 2003.
+Read it from top to bottom:
+\begin{enumerate}
+  \item \textbf{Arrival.} Around 17 UT on 10 May the CME shock arrives. The speed jumps from about 450 to
+  700\,km/s (panel b). Dst first goes briefly \emph{positive} (the pressure spike from \cref{sec:dst}).
+  \item \textbf{Main phase.} $B_z$ turns strongly south, down to $-35$\,nT (a), so $V\cdot B_s$ jumps to above
+  20\,mV/m (c). Within a few hours Dst falls to $-406$\,nT (d). The ring current is being filled.
+  \item \textbf{Recovery phase.} $B_z$ turns north again on 11 May, the energy input stops, and the ring current
+  slowly decays. Dst takes several days to return to quiet values.
+\end{enumerate}
+The order is the important part: \emph{the solar wind changes first, then Dst responds.} This lag, and the slow
+recovery, are why today's data can say something about tomorrow.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_may2024.pdf}
+  \caption{The May 2024 storm, hourly. Dotted lines are UT midnights. The dots in (d) mark each UT day's
+  minimum Dst; the numbers are the daily peak storm strength $-\min(\mathrm{Dst})$ that becomes the target.
+  One storm can produce two large daily values when it crosses midnight (339 and 406\,nT).}
+  \label{fig:may2024}
+\end{figure}
+
+% ===========================================================================
+\section{What exactly we are trying to predict}
+
+\subsection{From hours to days}
+
+We work on a daily scale, with UT days. For day $t$ the \textbf{target} is
+\[
+  Y_t \;=\; -\min_{h \,\in\, \text{day } t+1} \mathrm{Dst}(h),
+\]
+that is, \textbf{tomorrow's peak storm strength} in nT. This is our \textbf{one target}. The minus sign makes
+\enquote{large} mean \enquote{extreme}. The \textbf{seven covariates} $\bx_t=(x_1,\dots,x_7)$ are simple summaries of
+today, day $t$. The first two describe the storm on the ground, the other five the solar wind:
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}l l X c@{}}
+\toprule
+ & Covariate (day $t$) & Why it should help & Spearman with $Y$ \\
+\midrule
+$x_1$ & today's storm strength, $-\min \mathrm{Dst}$ & A storm under way today is still there tomorrow,
+  because the recovery takes days. & $0.68$ \\
+$x_2$ & Dst at the end of today (23 UT) & Where the storm stands at midnight: still deep, or already
+  recovering. & $-0.67$ \\
+\midrule
+$x_3$ & today's minimum $B_z$ & The most southward IMF of the day: how wide the door was open. & $-0.50$ \\
+$x_4$ & hours today with $B_z<-5$\,nT & How long the door was open. Hours of southward field fill the ring current
+  more than a short dip. & $0.44$ \\
+$x_5$ & today's maximum field strength $|B|$ & A strong field, typical of a CME, can drive a big storm once it
+  turns south. & $0.48$ \\
+$x_6$ & today's maximum speed $V$ & Fast wind means a CME or a fast stream has arrived. & $0.41$ \\
+$x_7$ & today's maximum $V\cdot B_s$ & Speed and southward $B_z$ together: the peak energy input. & $0.59$ \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent \textbf{Why give $V\cdot B_s$ when the network could learn it?} With hourly inputs it could. But our
+covariates are \emph{daily} summaries, and the fastest wind and the most southward $B_z$ of a day usually fall in
+different hours: on active days (maximum $V\cdot B_s$ above 5\,mV/m) they share the same hour only 12\% of the time. From $x_3$ and $x_6$ alone the network cannot know the largest \emph{same-hour} product. So we
+compute $V\cdot B_s$ hour by hour, before summarising. It also saves the network from having to learn a product,
+which is hard to get right in the extreme range, where there is little data. Whether $x_7$ really helps can be
+tested by training with and without it.
+
+\noindent A day is kept if day $t$ and day $t+1$ have all 24 Dst values and day $t$ has at least 12 hours of solar
+wind. This leaves \textbf{11{,}588 usable days}. The target looks like this:
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+ & median & mean & $q_{0.90}$ & $q_{0.95}$ & $q_{0.99}$ & $q_{0.999}$ & max \\
+\midrule
+$Y$ (nT) & 19 & 25 & 51 & 67 & 119 & 295 & 422 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Only 203 days (1.8\%) have $Y>100$\,nT, 33 days have $Y>200$\,nT and 18 days have $Y>250$\,nT.
+On 4.5\% of days $Y\le 0$, because Dst never went below zero.
+
+\subsection{What we estimate about the target}
+
+We do \emph{not} want the average of $Y$. We want its \textbf{conditional quantile} at a level $\tau$ close to 1,
+\[
+  Q_{\bx}(\tau) \;=\; F^{-1}_{Y \mid \bX=\bx}(\tau), \qquad \tau = 0.99 \text{ or } 0.999 .
+\]
+In words: \enquote{given today's covariates $\bx$, which storm strength will tomorrow exceed with probability only
+$1-\tau$?} For $\tau=0.999$ that is a 1-in-1000 day. On a quiet day the answer might be 60\,nT; on a day with a storm
+already under way it might be 400\,nT. The target stays the same, only the conditions change.
+
+\subsection{How much can today tell us about tomorrow?}
+
+The covariate table shows that all seven carry information: the rank correlations with $Y$ are between $0.41$ and
+$0.68$ in absolute value. The two Dst covariates ($x_1$, $x_2$) are the strongest, because storms last longer than
+one day (\cref{fig:may2024}). They overlap a lot (their own rank correlation is $-0.86$), but $x_2$ adds the direction: a day whose
+minimum was $-200$\,nT in the morning and which ends at $-80$\,nT is recovering, while a day that ends at $-200$\,nT is
+still deep at midnight. The
+solar-wind covariates ($x_3$--$x_7$) add the cases where strong or long-lasting southward $B_z$ late on day $t$ keeps
+filling the ring current into day $t+1$.
+
+There is a hard limit, though. A CME that has not yet reached L1 is \emph{invisible} in our covariates.
+On 9 May 2024 the maximum $V\cdot B_s$ was only 0.7\,mV/m, and yet the next day reached 339\,nT. The same is true
+for the largest day in the record (20 November 2003, previous day 1.4\,mV/m). \Cref{fig:tail}(b) shows this:
+many orange (extreme) days sit at small $V\cdot B_s$. A good model must stay honest about this. Even on a calm day,
+its upper quantile should leave room for a surprise arrival.
+
+% ===========================================================================
+\section{Why we need a method that handles extremes}\label{sec:extremes}
+
+\paragraph{The costly events are the rare ones.}
+\Cref{sec:impacts} showed that the damage comes from the largest storms. The 1989 storm ($-589$\,nT) is beyond
+anything in our 32 years, and the 1859 Carrington storm was larger still. Operators need warnings for the
+1-in-100 or 1-in-1000 day, not for the typical day.
+
+\paragraph{Standard regression looks in the wrong place.}
+A model trained with squared error predicts the conditional \emph{mean}. That mean is dominated by thousands of
+quiet days, so it pulls storms towards 20--30\,nT. Quantile regression~\cite{koenker1978} (or a neural network
+trained with the pinball loss) can target a high $\tau$ directly. But it learns only from points above the
+quantile, and at $\tau=0.999$ the whole record has \textbf{12 such days}. Beyond the largest observed value it
+cannot say anything at all: it can interpolate, but not extrapolate.
+
+\paragraph{The tail is heavy.}
+Extreme value theory says that, above a high threshold $u$, the excess $Y-u$ follows approximately a
+\emph{generalized Pareto distribution} (GPD)~\cite{balkema1974,pickands1975,coles2001}:
+\begin{equation}\label{eq:gpd}
+  P(Y>y \mid \bX=\bx) \;\approx\; P(Y>u \mid \bX=\bx)\,
+  \Bigl(1 + \xi\,\tfrac{y-u}{\sigma}\Bigr)^{-1/\xi}, \qquad y \ge u .
+\end{equation}
+The shape $\xi$ decides how heavy the tail is. $\xi>0$ means a power-law tail, where very large values are far more
+likely than under a normal or exponential model. For our $Y$, fits above the 0.90 and 0.95 quantiles both give
+$\xi\approx0.30$, and \cref{fig:tail}(a) shows the GPD line following the data out to 400\,nT.
+Extrapolated without covariates, it says that a day above $-589$\,nT (the 1989 level) happens roughly
+once every 30 years, and a \enquote{100-year} day is near $-860$\,nT. These numbers are rough: days inside one storm
+are not independent and the fit ignores the solar cycle. But they show the point: \textbf{the worst storm in our
+data is not the worst storm that can happen}, and a method must be able to go beyond it.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_tail.pdf}
+  \caption{(a) Empirical survival function $P(Y>y)$ on log--log axes with the GPD fitted above the 0.95 quantile
+  (67\,nT). A straight line on these axes is a power law. (b) Today's maximum $V\cdot B_s$ against tomorrow's
+  storm strength. Orange: days above the 0.90 quantile. Strong coupling today raises the risk, but many extreme
+  days follow calm days.}
+  \label{fig:tail}
+\end{figure}
+
+\paragraph{EQRN combines the two.}
+EQRN (extreme quantile regression neural networks~\cite{pasche2024}) lets the parameters of \eqref{eq:gpd} depend on
+the covariates. Step one estimates an intermediate conditional quantile $u(\bx)$, for example at $\tau_0=0.8$, with
+any flexible method. Step two trains a neural network that outputs $\sigma(\bx)$ and $\xi(\bx)$, fitted to the excesses
+above $u(\bx)$. Extreme quantiles then follow in closed form:
+\[
+  \hat Q_{\bx}(\tau) \;=\; \hat u(\bx) + \frac{\hat\sigma(\bx)}{\hat\xi(\bx)}
+  \left[\Bigl(\frac{1-\tau}{1-\tau_0}\Bigr)^{-\hat\xi(\bx)} - 1\right].
+\]
+The network captures the complex, non-linear dependence on the solar wind; the GPD gives principled answers beyond
+the observed range. A recurrent version reads several past days, which fits our time series. The authors
+developed EQRN for one-day-ahead flood forecasts, which is the same structure as our problem.
+
+\paragraph{Few extremes also make validation hard.}
+With so few storms, how we split the data in time matters. \Cref{fig:split} shows a plain 70/15/15 split by time.
+Training (1995 to March 2017) gets 25 days above 200\,nT, test (2022--2026) gets 8, but validation (March 2017 to
+January 2022) falls on a solar minimum and gets \textbf{none}. Early stopping and tuning would then never see a
+large storm. Any split must be checked for tail coverage, and models should be scored with tail-aware measures:
+the quantile loss at high $\tau$, and whether predicted exceedance probabilities match the observed frequencies.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_split.pdf}
+  \caption{Days with $Y>100$\,nT per year, and the boundaries of a 70/15/15 split by time. The validation part
+  falls on the quiet 2017--2021 solar minimum.}
+  \label{fig:split}
+\end{figure}
+
+% ===========================================================================
+\section{Key facts to remember}
+
+\begin{itemize}
+  \item Storms damage power grids (induced currents), satellites (drag, charging) and GPS and radio. The damage
+  comes from the few largest storms, and today's warnings jump from 30--60 minutes (L1) to an uncertain 1--4 days
+  (CME seen at the Sun). A one-day-ahead risk forecast fills part of that gap.
+  \item One row of OMNI2 is one hour of solar wind \emph{at Earth} (time-shifted from L1) plus that hour's Dst.
+  \item Southward $B_z$ times speed ($V\cdot B_s$) is the energy input; Dst is the response, hours later.
+  \item One target: tomorrow's $-\min\mathrm{Dst}$. Seven covariates from today: storm strength, Dst at midnight,
+  minimum $B_z$, hours of southward $B_z$, maximum $|B|$, maximum $V$ and maximum $V\cdot B_s$. We want the
+  conditional 0.99--0.999 quantiles of the target, not its mean.
+  \item The target is heavy-tailed ($\xi\approx0.3$), extremes are rare (18 days above 250\,nT in 32 years), and
+  history already contains storms larger than our data. That is why we need extreme value theory inside the model.
+\end{itemize}
+
+% ===========================================================================
+\begin{thebibliography}{99}
+\small
+\setlength{\itemsep}{2pt}
+
+\bibitem{balkema1974} Balkema, A.\,A. and de Haan, L. (1974). Residual life time at great age.
+  \emph{Annals of Probability}, 2(5), 792--804.
+
+\bibitem{baker2013} Baker, D.\,N. et al. (2013). A major solar eruptive event in July 2012: Defining extreme
+  space weather scenarios. \emph{Space Weather}, 11(10), 585--591.
+  \href{https://doi.org/10.1002/swe.20097}{doi:10.1002/swe.20097}
+
+\bibitem{boteler2006} Boteler, D.\,H. (2006). The super storms of August/September 1859 and their effects on the
+  telegraph system. \emph{Advances in Space Research}, 38(2), 159--172.
+  \href{https://doi.org/10.1016/j.asr.2006.01.013}{doi:10.1016/j.asr.2006.01.013}
+
+\bibitem{boteler2019} Boteler, D.\,H. (2019). A 21st century view of the March 1989 magnetic storm.
+  \emph{Space Weather}, 17(10), 1427--1441. \href{https://doi.org/10.1029/2019SW002278}{doi:10.1029/2019SW002278}
+
+\bibitem{burton1975} Burton, R.\,K., McPherron, R.\,L. and Russell, C.\,T. (1975). An empirical relationship
+  between interplanetary conditions and Dst. \emph{Journal of Geophysical Research}, 80(31), 4204--4214.
+  \href{https://doi.org/10.1029/JA080i031p04204}{doi:10.1029/JA080i031p04204}
+
+\bibitem{coles2001} Coles, S. (2001). \emph{An Introduction to Statistical Modeling of Extreme Values}.
+  Springer, London.
+
+\bibitem{dang2022} Dang, T. et al. (2022). Unveiling the space weather during the Starlink satellites destruction
+  event on 4 February 2022. \emph{Space Weather}, 20(8), e2022SW003152.
+  \href{https://doi.org/10.1029/2022SW003152}{doi:10.1029/2022SW003152}
+
+\bibitem{dungey1961} Dungey, J.\,W. (1961). Interplanetary magnetic field and the auroral zones.
+  \emph{Physical Review Letters}, 6(2), 47--48.
+  \href{https://doi.org/10.1103/PhysRevLett.6.47}{doi:10.1103/PhysRevLett.6.47}
+
+\bibitem{eastwood2017} Eastwood, J.\,P. et al. (2017). The economic impact of space weather: Where do we stand?
+  \emph{Risk Analysis}, 37(2), 206--218. \href{https://doi.org/10.1111/risa.12765}{doi:10.1111/risa.12765}
+
+\bibitem{gonzalez1994} Gonzalez, W.\,D. et al. (1994). What is a geomagnetic storm?
+  \emph{Journal of Geophysical Research}, 99(A4), 5771--5792.
+  \href{https://doi.org/10.1029/93JA02867}{doi:10.1029/93JA02867}
+
+\bibitem{king2005} King, J.\,H. and Papitashvili, N.\,E. (2005). Solar wind spatial scales in and comparisons of
+  hourly Wind and ACE plasma and magnetic field data. \emph{Journal of Geophysical Research}, 110, A02104.
+  \href{https://doi.org/10.1029/2004JA010649}{doi:10.1029/2004JA010649}. Data:
+  \url{https://spdf.gsfc.nasa.gov/pub/data/omni/low_res_omni/}
+
+\bibitem{koenker1978} Koenker, R. and Bassett, G. (1978). Regression quantiles. \emph{Econometrica}, 46(1), 33--50.
+
+\bibitem{nose2015} Nos\'e, M., Iyemori, T., Sugiura, M. and Kamei, T. (2015). Geomagnetic Dst index.
+  World Data Center for Geomagnetism, Kyoto.
+  \href{https://doi.org/10.17593/14515-74000}{doi:10.17593/14515-74000}
+
+\bibitem{pasche2024} Pasche, O.\,C. and Engelke, S. (2024). Neural networks for extreme quantile regression with an
+  application to forecasting of flood risk. \emph{Annals of Applied Statistics}, 18(4), 2818--2839.
+  \href{https://doi.org/10.1214/24-AOAS1907}{doi:10.1214/24-AOAS1907}
+
+\bibitem{parker2024} Parker, W.\,E. and Linares, R. (2024). Satellite drag analysis during the May 2024 Gannon
+  geomagnetic storm. \emph{Journal of Spacecraft and Rockets}, 61(5), 1412--1416.
+  \href{https://doi.org/10.2514/1.A36164}{doi:10.2514/1.A36164}
+
+\bibitem{pickands1975} Pickands, J. (1975). Statistical inference using extreme order statistics.
+  \emph{Annals of Statistics}, 3(1), 119--131.
+
+\bibitem{pulkkinen2005} Pulkkinen, A., Lindahl, S., Viljanen, A. and Pirjola, R. (2005). Geomagnetic storm of
+  29--31 October 2003: Geomagnetically induced currents and their relation to problems in the Swedish high-voltage
+  power transmission system. \emph{Space Weather}, 3, S08C03.
+  \href{https://doi.org/10.1029/2004SW000123}{doi:10.1029/2004SW000123}
+
+\bibitem{riley2012} Riley, P. (2012). On the probability of occurrence of extreme space weather events.
+  \emph{Space Weather}, 10, S02012. \href{https://doi.org/10.1029/2011SW000734}{doi:10.1029/2011SW000734}
+
+\bibitem{siscoe2006} Siscoe, G., Crooker, N.\,U. and Clauer, C.\,R. (2006). Dst of the Carrington storm of 1859.
+  \emph{Advances in Space Research}, 38(2), 173--179.
+  \href{https://doi.org/10.1016/j.asr.2005.02.102}{doi:10.1016/j.asr.2005.02.102}
+
+\bibitem{sugiura1964} Sugiura, M. (1964). Hourly values of equatorial Dst for the IGY.
+  \emph{Annals of the International Geophysical Year}, 35, 9--45.
+
+\bibitem{tsurutani2003} Tsurutani, B.\,T., Gonzalez, W.\,D., Lakhina, G.\,S. and Alex, S. (2003). The extreme
+  magnetic storm of 1--2 September 1859. \emph{Journal of Geophysical Research}, 108(A7), 1268.
+  \href{https://doi.org/10.1029/2002JA009504}{doi:10.1029/2002JA009504}
+
+\end{thebibliography}
+
+\end{document}

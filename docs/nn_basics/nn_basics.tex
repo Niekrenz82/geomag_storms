@@ -1,0 +1,763 @@
+% !TEX program = pdflatex
+% !TEX TS-program = pdflatex
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% Encoding, language and typography
+% ---------------------------------------------------------------------------
+\usepackage[T1]{fontenc}        % proper 8-bit font encoding
+\usepackage{lmodern}            % scalable Latin Modern fonts
+\usepackage[english]{babel}     % language rules (hyphenation, also used by spell checkers)
+\usepackage{csquotes}           % correct quotation marks: \enquote{...}
+\usepackage{microtype}          % better justification and spacing
+\usepackage{setspace}           % line spacing control
+\setstretch{1.1}
+
+% ---------------------------------------------------------------------------
+% Page layout and headers
+% ---------------------------------------------------------------------------
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{Geomagnetic storms project --- Neural network basics}
+\fancyfoot[C]{\thepage\ of \pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\headheight}{14pt}
+
+% ---------------------------------------------------------------------------
+% Mathematics
+% ---------------------------------------------------------------------------
+\usepackage{amsmath}            % core math environments
+\usepackage{amssymb}            % extra symbols (\mathbb, \nexists, ...)
+\usepackage{amsfonts}
+\usepackage{mathtools}          % fixes and extensions to amsmath
+\usepackage{bm}                 % bold math symbols: \bm{\beta}
+\usepackage{dsfont}             % indicator function \mathds{1}
+\allowdisplaybreaks             % let long equation blocks break across pages
+
+\DeclareMathOperator{\Var}{Var}
+\DeclareMathOperator{\Cov}{Cov}
+\DeclareMathOperator{\Bias}{Bias}
+\DeclareMathOperator{\argmin}{arg\,min}
+\DeclareMathOperator{\argmax}{arg\,max}
+\DeclareMathOperator{\sign}{sign}
+\DeclareMathOperator{\ReLU}{ReLU}
+\DeclareMathOperator{\softplus}{softplus}
+\DeclareMathOperator{\sig}{sig}
+\DeclarePairedDelimiter{\abs}{\lvert}{\rvert}
+\DeclarePairedDelimiter{\norm}{\lVert}{\rVert}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\bX}{\bm{X}}
+\newcommand{\by}{\bm{y}}
+\newcommand{\bx}{\bm{x}}
+\newcommand{\bh}{\bm{h}}
+\newcommand{\bb}{\bm{b}}
+\newcommand{\bu}{\bm{u}}
+\newcommand{\bW}{\bm{W}}
+\newcommand{\bbeta}{\bm{\beta}}
+\newcommand{\bhbeta}{\hat{\bm{\beta}}}
+
+% ---------------------------------------------------------------------------
+% Figures, tables, lists
+% ---------------------------------------------------------------------------
+\usepackage{graphicx}
+\usepackage{booktabs}           % professional tables
+\usepackage{enumitem}           % customizable lists
+\usepackage{tabularx}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
+\graphicspath{{figures/}}
+\setlist{itemsep=1pt,topsep=3pt}
+
+% True/False answer labels
+\newcommand{\True}{\textbf{TRUE}}
+\newcommand{\False}{\textbf{FALSE}}
+
+% A box for the one idea to remember in each section
+\newcommand{\keyidea}[1]{%
+  \par\smallskip\noindent\fcolorbox{blue!40!black}{blue!5}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{%
+  \textbf{Key idea.} #1}}\par\smallskip}
+
+% ---------------------------------------------------------------------------
+% Hyperlinks and cross-references (load last)
+% ---------------------------------------------------------------------------
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\hypersetup{
+  pdftitle={Neural networks from the ground up: deep learning and density estimation},
+  pdfauthor={Christian Ulrik Niekrenz},
+  pdfsubject={Geomagnetic storms project}
+}
+
+% ===========================================================================
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries Neural networks from the ground up}\\[0.3em]
+  {\large Deep learning in general, then one worked example: density estimation}\\[0.6em]
+  \textbf{Name:} Christian Ulrik Niekrenz \qquad
+  \textbf{Student ID:} 21435375 \qquad 25 November 2026
+\end{center}
+
+\noindent\textit{Part I explains how deep learning works in general: the building blocks, the loss, training, and
+the three main architectures (MLP, CNN, LSTM). Part II uses all of it on one example from the EQRN project:
+a network that outputs the parameters of a generalized Pareto distribution (GPD). The numbers are made by
+\texttt{docs/nn\_basics/make\_figures.py}.}
+
+% ###########################################################################
+\part{Deep learning in general}
+
+% ===========================================================================
+\section{What deep learning is}
+
+In supervised learning we have pairs $(\bx_i, y_i)$: inputs $\bx$ (covariates) and an outcome $y$. We want a
+function $f$ so that $f(\bx)$ tells us something useful about $y$. Classical statistics writes down $f$ with a few
+parameters, for example a linear model $f(\bx)=\beta_0+\bbeta^\top\bx$. \textbf{Deep learning} instead uses a very
+flexible function $f_\theta$, a \emph{neural network}, with many parameters $\theta$ (called \emph{weights}), and
+learns them from data. Every deep learning method has the same three ingredients:
+\begin{enumerate}
+  \item a \textbf{model} or \emph{architecture}: how $f_\theta$ is built (\cref{sec:blocks,sec:arch});
+  \item a \textbf{loss} $L(\theta)$: one number that says how badly $f_\theta$ fits the data (\cref{sec:loss});
+  \item an \textbf{optimiser}: the procedure that changes $\theta$ to make the loss small (\cref{sec:training}).
+\end{enumerate}
+\enquote{Deep} only means that the network has many layers stacked on top of each other.
+
+% ===========================================================================
+\section{The building blocks}\label{sec:blocks}
+
+\paragraph{One neuron.} A neuron takes inputs $x_1,\dots,x_p$, forms a weighted sum plus a bias, and applies a
+simple non-linear function $\varphi$, the \emph{activation}:
+\[
+  s = w_1x_1+\dots+w_px_p + b, \qquad h=\varphi(s).
+\]
+The most common activation is the ReLU, $\ReLU(s)=\max(0,s)$: it passes positive values and sets negative values to
+zero. Without a non-linearity, stacking neurons would still give a linear model, because a linear function of a
+linear function is linear.
+
+\paragraph{Layers.} A \emph{layer} is many neurons that all see the same inputs. In vector form, with a weight
+matrix $\bW$ and a bias vector $\bb$,
+\[
+  \bh^{(1)} = \varphi\bigl(\bW^{(1)}\bx+\bb^{(1)}\bigr), \qquad
+  \bh^{(2)} = \varphi\bigl(\bW^{(2)}\bh^{(1)}+\bb^{(2)}\bigr), \qquad \dots, \qquad
+  \text{output} = \bW^{(\text{out})}\bh^{(K)}+\bb^{(\text{out})}.
+\]
+Each layer re-describes the data in new features; the last layer turns them into the output (\cref{fig:mlp}).
+A network with enough neurons can approximate any reasonable function~\cite{hornik1989}. That is why it can replace
+a formula you would otherwise have to guess.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=0.68cm,
+  neuron/.style={circle, draw=blue!50!black, fill=blue!8, minimum size=6.5mm, inner sep=0pt, font=\footnotesize},
+  box/.style={draw, rounded corners=2pt, fill=gray!8, align=center, font=\footnotesize, inner sep=3pt},
+  conn/.style={gray!55, thin}, arr/.style={-{Stealth[length=2mm]}, thick}]
+  \foreach \i/\name in {1/x_1,2/x_2,3/x_3,4/x_4}
+    \node[neuron, fill=orange!15, draw=orange!70!black] (I\i) at (0,2.5-\i*1.0) {$\name$};
+  \foreach \j in {1,...,5} \node[neuron] (H\j) at (2.4,3.0-\j*1.0) {};
+  \foreach \j in {1,...,5} \node[neuron] (K\j) at (4.4,3.0-\j*1.0) {};
+  \node[neuron] (A1) at (6.4,0.5) {$a_1$};
+  \node[neuron] (A2) at (6.4,-1.5) {$a_2$};
+  \foreach \i in {1,...,4} \foreach \j in {1,...,5} \draw[conn] (I\i) -- (H\j);
+  \foreach \i in {1,...,5} \foreach \j in {1,...,5} \draw[conn] (H\i) -- (K\j);
+  \foreach \i in {1,...,5} \draw[conn] (K\i) -- (A1); \foreach \i in {1,...,5} \draw[conn] (K\i) -- (A2);
+  \node[box, fill=red!8, draw=red!60!black] (L) at (9.2,-0.5) {loss\\compares the output\\with the observed $y$};
+  \draw[arr] (A1) -- (L); \draw[arr] (A2) -- (L);
+  \node[font=\footnotesize, align=center] at (0,-2.9) {input\\(covariates)};
+  \node[font=\footnotesize, align=center] at (3.4,-2.9) {hidden layers\\(ReLU)};
+  \node[font=\footnotesize, align=center] at (6.4,-2.9) {output\\layer};
+\end{tikzpicture}
+\caption{A multilayer perceptron (MLP) with four inputs, two hidden layers of five neurons and two outputs. Every
+grey line is one weight. Training adjusts all of them so that the loss becomes small.}
+\label{fig:mlp}
+\end{figure}
+
+% ===========================================================================
+\section{The loss is (almost always) a negative log-likelihood}\label{sec:loss}
+
+The loss says what the network should be good at. The common losses look different, but most are the same idea:
+assume a distribution for $y$ given $\bx$, let the network output its parameters, and use the \textbf{negative
+log-likelihood} (NLL), $-\log(\text{density of } y)$, averaged over the data:
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+Task & Network outputs & Loss, and why it is an NLL \\
+\midrule
+Regression & mean $\mu(\bx)$ & squared error $(y-\mu)^2$: the NLL of a normal distribution with fixed variance,
+  up to constants \\
+Classification & class probabilities $p_k(\bx)$ & cross-entropy $-\log p_y$: the NLL of a categorical
+  distribution \\
+Quantile regression & quantile $q_\tau(\bx)$ & pinball loss: the NLL of an asymmetric Laplace distribution \\
+\textbf{Density estimation} & \textbf{all parameters, e.g.\ $\sigma(\bx),\xi(\bx)$} & \textbf{the NLL of the chosen
+  distribution, e.g.\ the GPD (Part II)} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent So \enquote{train a network by maximum likelihood} is not a special trick. It is what deep learning
+does by default; density estimation only makes the distribution explicit. A network whose outputs are the
+parameters of a density is called a \emph{mixture density network}~\cite{bishop1994}.
+
+% ===========================================================================
+\section{Training: gradient descent and backpropagation}\label{sec:training}
+
+\paragraph{Gradient descent.} The gradient $\partial L/\partial\theta$ says, for every weight, in which direction the
+loss increases. So we take a small step the other way and repeat:
+\[
+  \theta \;\leftarrow\; \theta - \eta\,\frac{\partial L}{\partial \theta},
+\]
+where $\eta$ is the \emph{learning rate}. Too large and training jumps around or breaks; too small and it is slow.
+
+\paragraph{Backpropagation.} A network is a chain of simple functions, so the gradient is found with the
+\textbf{chain rule}, starting at the loss and going backwards layer by layer~\cite{rumelhart1986}. Each weight gets
+\enquote{its share of the blame}. Software such as PyTorch does this automatically. \Cref{sec:mlp_example} does it
+once by hand.
+
+\paragraph{In practice.}
+\begin{itemize}
+  \item The loss is computed on a \emph{mini-batch} of data points at a time. One pass through all the data is an
+  \emph{epoch}. Training takes many epochs.
+  \item \emph{Adam}~\cite{kingma2015} is the standard step rule. It adapts the step size for each weight.
+  \item \textbf{Overfitting}: a flexible network can memorise noise. So part of the data is kept aside for
+  \emph{validation}. Training loss keeps going down, but validation loss goes down and then up again.
+  \emph{Early stopping} keeps the weights from the best validation epoch. \emph{Weight decay} (a penalty on large
+  weights, as in ridge regression) and \emph{dropout} (randomly switching off neurons during training) also help.
+\end{itemize}
+
+% ===========================================================================
+\section{The three main architectures}\label{sec:arch}
+
+The architecture decides \textbf{how the network reads its input}. It should match the structure of the data.
+
+\subsection{MLP: for a fixed list of numbers}
+
+The network of \cref{fig:mlp}: every input is connected to every neuron. It is the right choice when the input is
+a fixed set of covariates without an order, like a row of a table.
+
+\subsection{CNN: for patterns in images and sequences}
+
+When the input is a sequence (for example 72 hourly values) or an image, an MLP gives every position its own
+weight. A pattern would have to be learned separately at every place it can occur. A \textbf{convolutional neural
+network} (CNN)~\cite{lecun1998} instead uses small \emph{filters}: a short list of weights, for example
+$(w_0,w_1,w_2)$, that slides along the sequence $u_1,u_2,\dots$ and computes at every position
+\[
+  s_t = w_0\,u_{t-2} + w_1\,u_{t-1} + w_2\,u_t + b, \qquad \text{feature}_t = \ReLU(s_t).
+\]
+The \textbf{same weights are used at every position} (\emph{weight sharing}). The feature is large where the input
+looks like the pattern the filter has learned; \cref{sec:cnn_example} works through one filter on real data. For
+images the filter is a small 2-D patch; the idea is the same. The rest of this subsection builds a whole CNN from
+such filters (\cref{fig:cnn_arch}).
+
+\paragraph{Channels and many filters.} Each hour usually has several covariates, for example $B_z$, the solar wind
+speed $V$, the density $n$ and Dst. Each covariate is one \emph{channel}, so the input is a $C\times T$ array: $C$
+channels and $T$ hours. A filter of width $k$ then has $C\cdot k$ weights and reads all channels at once. A layer has
+$M$ such filters, each with its own weights:
+\[
+  s^{(m)}_t = \sum_{c=1}^{C}\sum_{j=1}^{k} w^{(m)}_{c,j}\,u_{c,\,t-k+j} + b^{(m)}, \qquad
+  \text{feature}^{(m)}_t = \ReLU\bigl(s^{(m)}_t\bigr), \qquad m=1,\dots,M.
+\]
+Each filter gives a new sequence, a \emph{feature map}. The $M$ feature maps are the channels of the next layer. So
+a convolution layer turns a $C\times T$ array into an $M\times(T-k+1)$ array and has $M(Ck+1)$ weights.
+
+\paragraph{The settings of a layer.} Besides the number of filters $M$ and the width $k$, a convolution layer has
+three common settings~\cite[Ch.~9]{goodfellow2016}:
+\begin{itemize}
+  \item \emph{Padding}: add zeros before the first hour, so that the output has the same length $T$ as the input.
+  Without padding the sequence gets $k-1$ steps shorter at every layer.
+  \item \emph{Stride}: move the filter by more than one hour at a time. Stride 2 halves the length.
+  \item \emph{Dilation}: leave gaps inside the filter, for example $(u_{t-4},u_{t-2},u_t)$ instead of
+  $(u_{t-2},u_{t-1},u_t)$. A short filter then covers a long stretch of time.
+\end{itemize}
+
+\paragraph{Stacking layers: the receptive field.} A filter in the second layer reads features of the first layer,
+and each of those already summarises $k$ hours. So deeper layers see longer stretches of the input. The number of
+input hours that one feature depends on is its \emph{receptive field}. In the network below it is 5 hours after the
+first layer, 6 after pooling and 14 after the second layer. The first layer can find short patterns, such as a sharp
+southward turn of $B_z$. The second can combine them into longer ones, such as many hours of southward $B_z$ at high
+speed.
+
+\paragraph{Pooling.} A pooling layer summarises neighbouring values and has no weights. Max pooling of size 2 keeps
+the larger of every two values and halves the length. The features then depend less on the exact hour, and later
+layers have less to do. At the end, \emph{global} max pooling takes the maximum of each feature map over the whole
+window. Each filter then gives one number: how strongly its pattern occurred anywhere in the window. This throws away
+\emph{when} it occurred. If the timing matters, for example whether strong driving was one hour or two days ago, the
+last feature maps are \emph{flattened} instead: written one after the other as one long vector, which keeps the
+position.
+
+\paragraph{A whole CNN for our task.} \Cref{fig:cnn_arch} and the table below show a small CNN that reads the last
+72 hours of four covariates and outputs $(a_1,a_2)$, which become $\sigma$ and $\xi$ as in \cref{sec:likelihood}.
+All 72 hours lie before the forecast time, so the network never sees the future.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,
+  fmap/.style={draw=blue!50!black, fill=blue!8},
+  lab/.style={font=\scriptsize, align=center, anchor=north},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+  % each block is one array: width = number of hours (0.03 cm per hour), height = number of channels (not to scale)
+  \draw[fmap, fill=orange!15, draw=orange!70!black] (0,-0.25) rectangle (2.16,0.25);
+  \foreach \y in {-0.125,0,0.125} \draw[orange!50!black, very thin] (0,\y) -- (2.16,\y);
+  \draw[fmap] (3.06,-0.55) rectangle (5.10,0.55);
+  \draw[fmap] (6.00,-0.55) rectangle (7.02,0.55);
+  \draw[fmap] (7.92,-0.90) rectangle (8.82,0.90);
+  \draw[fmap] (9.72,-0.90) rectangle (9.94,0.90);
+  \draw[fmap, fill=gray!12, draw=gray!60!black] (11.04,-0.55) rectangle (11.26,0.55);
+  \draw[fmap, fill=gray!12, draw=gray!60!black] (12.36,-0.15) rectangle (12.58,0.15);
+  % one filter position: 5 hours of all 4 channels -> one column of the 16 feature maps
+  \draw[red!70!black, thick] (1.20,-0.25) rectangle (1.35,0.25);
+  \fill[red!60] (4.26,-0.55) rectangle (4.29,0.55);
+  \draw[red!70!black, thin] (1.35,0.25) -- (4.26,0.55);
+  \draw[red!70!black, thin] (1.35,-0.25) -- (4.26,-0.55);
+  % arrows between blocks
+  \foreach \a/\b in {2.26/2.96, 5.20/5.90, 7.12/7.82, 8.92/9.62, 10.04/10.94, 11.36/12.26}
+    \draw[arr] (\a,0) -- (\b,0);
+  \draw[arr] (12.68,0) -- (13.25,0);
+  \node[font=\footnotesize, align=left, anchor=west] at (13.3,0)
+    {$\sigma=\softplus(a_1)$\\[1pt]$\xi=0.5+\tanh(a_2)$};
+  % labels
+  \node[lab] at (1.08,-1.05) {input\\$B_z,V,n,$ Dst\\$4\times72$};
+  \node[lab] at (4.08,-1.05) {convolution\\16 filters, width 5\\$16\times68$};
+  \node[lab] at (6.51,-1.05) {max pool\\size 2\\$16\times34$};
+  \node[lab] at (8.37,-1.05) {convolution\\32 filters\\$32\times30$};
+  \node[lab] at (9.83,-1.05) {global\\max pool\\32};
+  \node[lab] at (11.15,-1.05) {dense\\ReLU\\16};
+  \node[lab] at (12.47,-1.05) {output\\$(a_1,a_2)$\\2};
+  \node[font=\scriptsize, gray!40!black] at (0.55,0.45) {time $\to$};
+\end{tikzpicture}
+\caption{A small 1-D CNN for the storm forecast. Each block is one array: its width is the number of hours and its
+height the number of channels (not to scale). The red window is one filter position: 5 hours of all 4 input channels
+give one value in each of the 16 feature maps. The filters slide along the time axis, the length shrinks and the
+number of channels grows, and global pooling and a small MLP turn the features into $(a_1,a_2)$.}
+\label{fig:cnn_arch}
+\end{figure}
+
+\begin{center}
+\small
+\begin{tabular}{@{}l l r@{}}
+\toprule
+Layer & Output shape & Weights \\
+\midrule
+Input: $B_z$, $V$, $n$, Dst over 72 hours & $4\times72$ & -- \\
+Convolution, 16 filters of width 5, ReLU & $16\times68$ & $16\cdot(4\cdot5+1)=336$ \\
+Max pooling, size 2 & $16\times34$ & 0 \\
+Convolution, 32 filters of width 5, ReLU & $32\times30$ & $32\cdot(16\cdot5+1)=2{,}592$ \\
+Global max pooling & 32 & 0 \\
+Dense (MLP) layer, 16 neurons, ReLU & 16 & $16\cdot(32+1)=528$ \\
+Output layer & 2: $(a_1,a_2)$ & $2\cdot(16+1)=34$ \\
+\midrule
+Total & & $3{,}490$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent\textbf{Why weight sharing matters.} An MLP that reads the same $4\cdot72=288$ numbers needs
+$64\cdot(288+1)=18{,}496$ weights for one hidden layer of 64 neurons alone, more than five times the whole CNN. It
+would also have to learn a storm onset at hour 10 and one at hour 50 as two separate things. The CNN learns the
+pattern once and finds it anywhere. With a few hundred storms, fewer weights means less overfitting.
+
+\subsection{RNN and LSTM: for sequences with memory}
+
+A \textbf{recurrent neural network} (RNN) reads a sequence one step at a time and keeps a \emph{hidden state}
+$\bh_t$, a memory updated at every step with the same weights:
+$\bh_t = \tanh(\bW\bu_t + \bm{R}\,\bh_{t-1} + \bb)$. After the last step, $\bh_T$ summarises the history and goes
+into an output layer. The problem: during training the gradient travels back through all steps and is multiplied
+by a factor each time. It often shrinks to zero, so a plain RNN cannot learn effects that last many steps
+(\emph{vanishing gradients}~\cite{bengio1994}).
+
+The \textbf{long short-term memory} (LSTM)~\cite{hochreiter1997,gers2000} fixes this with a separate memory, the
+\emph{cell state} $c_t$, changed only by multiplication and addition. Three \emph{gates}, numbers between 0 and 1,
+control it. We write $\sig(s)=1/(1+e^{-s})$ for the sigmoid function. With input $u_t$ and previous output $h_{t-1}$:
+\begin{align*}
+  f_t &= \sig(w_f u_t + r_f h_{t-1} + b_f) && \text{forget gate: how much of the old memory to keep},\\
+  i_t &= \sig(w_i u_t + r_i h_{t-1} + b_i) && \text{input gate: how much new information to let in},\\
+  g_t &= \tanh(w_g u_t + r_g h_{t-1} + b_g) && \text{candidate: the new information itself},\\
+  o_t &= \sig(w_o u_t + r_o h_{t-1} + b_o) && \text{output gate: how much of the memory to show},\\
+  c_t &= f_t\,c_{t-1} + i_t\,g_t           && \text{update the memory},\\
+  h_t &= o_t\,\tanh(c_t)                   && \text{output of the cell}.
+\end{align*}
+\Cref{fig:lstm} shows one cell.
+
+\paragraph{Many cells: the vector form.} A real LSTM layer has $H$ cells; $H$ is the \emph{hidden size}, typically
+16 to 128. Then $\bu_t\in\R^p$ holds the $p$ covariates of hour $t$, and $\bh_t$, $\bm{c}_t$ and the four gates are
+vectors in $\R^H$. Each $w$ becomes an $H\times p$ matrix $\bW$, each $r$ an $H\times H$ matrix $\bm{R}$, and gates
+and memories are multiplied element by element ($\odot$):
+\begin{align*}
+  \bm{f}_t &= \sig\bigl(\bW_f\bu_t + \bm{R}_f\bh_{t-1} + \bb_f\bigr), \quad \text{the same for } \bm{i}_t \text{ and }
+  \bm{o}_t, \text{ and for } \bm{g}_t \text{ with } \tanh,\\
+  \bm{c}_t &= \bm{f}_t\odot\bm{c}_{t-1} + \bm{i}_t\odot\bm{g}_t, \qquad \bh_t = \bm{o}_t\odot\tanh(\bm{c}_t).
+\end{align*}
+Through $\bm{R}$ every cell sees the outputs of all cells at the previous step, so the cells can share the work, for
+example one tracking the energy input and another the recovery. A layer has $4(Hp+H^2+H)$ weights: four gates, each
+with an input matrix, a recurrent matrix and a bias. (PyTorch stores two bias vectors per gate and reports
+$4(Hp+H^2+2H)$.) With $p=4$ covariates and $H=32$ cells that is $4\cdot(128+1{,}024+32)=4{,}736$.
+
+\paragraph{Unrolling in time.} To read a window of $T$ hours, the same cell is applied $T$ times, starting from
+$\bh_0=\bm{c}_0=\bm{0}$ (\cref{fig:lstm_unrolled}). Drawn out step by step, this is a very deep network that uses the
+same weights at every step. It is trained with \emph{backpropagation through time}: the chain rule of
+\cref{sec:training} applied to the unrolled network, where each shared weight adds up its gradients from all $T$
+steps. In practice the windows have a fixed length, for example the last 72 hours before each forecast, so one long
+time series gives many training windows.
+
+\paragraph{Why the memory keeps the gradient alive.} Along the memory line, $\partial c_t/\partial c_{t-1}=f_t$. So
+a signal from 24 hours ago reaches the loss multiplied by $f_t f_{t-1}\cdots f_{t-23}$. With all $f=0.9$ this is
+$0.9^{24}=0.08$; with $f=0.98$ it is $0.62$. In a plain RNN the factor per step comes from $\bm{R}$ and the slope of
+$\tanh$ and is often well below 1. With $0.5$ per step the signal shrinks to $0.5^{24}\approx6\cdot10^{-8}$, and the
+network cannot learn from it. The LSTM learns $f$ itself and so learns how long to remember. A common trick is to
+start the forget-gate bias at 1, so that the network remembers by default early in training~\cite{jozefowicz2015}.
+
+\paragraph{Output: one forecast per window.} We need one prediction per window, so only the last output $\bh_T$ is
+used (\emph{many-to-one}). It goes through a small dense layer to $(a_1,a_2)$ and then to $\sigma$ and $\xi$. To
+forecast every hour, one would instead put an output layer on every $\bh_t$ (\emph{many-to-many}).
+
+\paragraph{Stacking layers.} The outputs $\bh_1,\dots,\bh_T$ of one LSTM layer form a new sequence, which can be the
+input of a second LSTM layer (\cref{fig:lstm_unrolled}). The lower layer can follow fast changes in the solar wind and
+the upper one slower changes, such as the phases of a storm. One or two layers are usually enough; dropout between
+the layers helps against overfitting.
+
+\paragraph{The settings.} An LSTM has three main settings: the hidden size $H$, the number of layers and the window
+length $T$. Our example, one layer with $H=32$ on 72 hours of 4 covariates, then a dense layer of 16 neurons and the
+output layer, has $4{,}736+528+34=5{,}298$ weights. The \emph{gated recurrent unit} (GRU)~\cite{cho2014} is a slimmer
+variant with two gates and no separate memory line. It has $3(Hp+H^2+H)$ weights and often works about as well.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=0.92cm,
+  gate/.style={draw, rounded corners=2pt, minimum width=9mm, minimum height=6mm, font=\footnotesize, fill=yellow!15},
+  op/.style={circle, draw, inner sep=0pt, minimum size=5mm, font=\footnotesize, fill=white},
+  arr/.style={-{Stealth[length=2mm]}, thick}, ln/.style={thick}]
+  \draw[rounded corners=6pt, draw=blue!50!black, fill=blue!4] (0.6,-0.45) rectangle (8.0,3.55);
+  \node[font=\footnotesize] (cin) at (-0.4,3.0) {$c_{t-1}$};
+  \node[op] (mf) at (2.0,3.0) {$\times$};
+  \node[op] (pl) at (4.2,3.0) {$+$};
+  \node[font=\footnotesize] (cout) at (9.1,3.0) {$c_t$};
+  \draw[arr, blue!60!black, very thick] (cin) -- (mf);
+  \draw[arr, blue!60!black, very thick] (mf) -- (pl);
+  \draw[arr, blue!60!black, very thick] (pl) -- (cout);
+  \node[gate] (F) at (2.0,1.2) {$\sig$};
+  \node[gate] (I) at (3.4,1.2) {$\sig$};
+  \node[gate] (G) at (4.8,1.2) {$\tanh$};
+  \node[gate] (O) at (6.2,1.2) {$\sig$};
+  \foreach \g/\lab in {F/f_t, I/i_t, G/g_t, O/o_t} \node[font=\scriptsize, left=0pt of \g] {$\lab$};
+  \node[font=\footnotesize] (hin) at (-0.4,0) {$h_{t-1}$};
+  \node[font=\footnotesize] (uin) at (1.2,-1.1) {$u_t$};
+  \draw[ln] (hin) -- (6.2,0);
+  \draw[ln] (uin) -- (1.2,0);
+  \foreach \g in {F,I,G,O} \draw[arr] (\g |- 0,0) -- (\g);
+  \draw[arr] (F) -- (mf);
+  \node[op] (mi) at (4.2,2.1) {$\times$};
+  \draw[arr] (I) -- (mi); \draw[arr] (G) -- (mi); \draw[arr] (mi) -- (pl);
+  \node[gate, fill=green!10] (T) at (7.25,2.1) {$\tanh$};
+  \node[op] (mo) at (7.25,1.2) {$\times$};
+  \draw[arr] (7.25,3.0) -- (T);
+  \draw[arr] (T) -- (mo);
+  \draw[arr] (O) -- (mo);
+  \node[font=\footnotesize] (hout) at (9.1,1.2) {$h_t$};
+  \draw[arr] (mo) -- (hout);
+  \node[font=\scriptsize, align=center, gray!40!black, anchor=south] at (2.0,3.6) {forget:\\keep a share};
+  \node[font=\scriptsize, align=center, gray!40!black, anchor=south] at (4.2,3.6) {add new\\information};
+  \node[font=\scriptsize, align=center, gray!40!black, anchor=south] at (7.25,3.6) {show part\\of the memory};
+\end{tikzpicture}
+\caption{One LSTM cell. The thick blue line on top is the cell state (the memory). The forget gate scales it down,
+the input gate and the candidate add new information, and the output gate decides what is passed on as $h_t$.
+The same cell, with the same weights, is applied at every step of the sequence.}
+\label{fig:lstm}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,
+  cell/.style={draw=blue!50!black, fill=blue!8, rounded corners=2pt, minimum width=13mm, minimum height=7mm,
+    font=\footnotesize},
+  box/.style={draw, rounded corners=2pt, fill=gray!8, align=center, font=\footnotesize, inner sep=3pt},
+  arr/.style={-{Stealth[length=2mm]}, thick}, lab/.style={font=\scriptsize}]
+  \foreach \x/\t/\k in {0/1/1, 2.6/2/2, 6.4/T/T} {
+    \node[font=\footnotesize] (u\k) at (\x,-1.4) {$\bu_{\t}$};
+    \node[cell] (A\k) at (\x,0) {LSTM};
+    \node[cell] (B\k) at (\x,1.7) {LSTM};
+    \draw[arr] (u\k) -- (A\k);
+    \draw[arr] (A\k) -- (B\k);
+  }
+  \node (Ad) at (4.5,0) {$\cdots$};
+  \node (Bd) at (4.5,1.7) {$\cdots$};
+  \node[font=\footnotesize] (A0) at (-1.6,0) {$\bm{0}$};
+  \node[font=\footnotesize] (B0) at (-1.6,1.7) {$\bm{0}$};
+  \foreach \r in {A,B} {
+    \draw[arr] (\r0) -- (\r1);
+    \draw[arr] (\r1) -- node[above, lab] {$\bh_1,\bm{c}_1$} (\r2);
+    \draw[arr] (\r2) -- (\r d);
+    \draw[arr] (\r d) -- (\r T);
+  }
+  \node[lab, right] at (0,0.85) {$\bh^{(1)}_1$};
+  \node[lab, right] at (6.4,0.85) {$\bh^{(1)}_T$};
+  % unused outputs of the top layer
+  \foreach \k in {1,2} {
+    \draw[arr, gray!60, dashed] (B\k) -- ++(0,1.0) node[above, lab, gray] {$\bh^{(2)}_{\k}$};
+  }
+  % the last output is used
+  \node[box] (D) at (8.9,1.7) {dense\\16, ReLU};
+  \node[box, fill=red!8, draw=red!60!black] (O) at (11.2,1.7) {$(a_1,a_2)$\\$\to(\sigma,\xi)$};
+  \draw[arr] (BT) -- node[above, lab] {$\bh^{(2)}_T$} (D);
+  \draw[arr] (D) -- (O);
+  % row labels and time axis
+  \node[font=\footnotesize, anchor=east] at (-2.0,1.7) {layer 2};
+  \node[font=\footnotesize, anchor=east] at (-2.0,0) {layer 1};
+  \node[font=\footnotesize, anchor=east] at (-2.0,-1.4) {input};
+  \draw[arr, gray!60!black, thin] (0,-2.0) -- (6.4,-2.0)
+    node[midway, below, lab, gray!40!black] {hours $1,\dots,T$ of the window};
+\end{tikzpicture}
+\caption{An LSTM with two layers, unrolled over a window of $T$ hours. Each box is the cell of \cref{fig:lstm}, and
+all boxes in one row share the same weights. Memory and output $(\bh_t,\bm{c}_t)$ are passed to the right, and the
+outputs of layer 1 are the inputs of layer 2. Only the last output $\bh^{(2)}_T$ is used for the forecast; the grey
+outputs are not (many-to-one).}
+\label{fig:lstm_unrolled}
+\end{figure}
+
+\subsection{A note on transformers}
+
+Most large modern models (for example language models) are \emph{transformers}~\cite{vaswani2017}. Instead of
+reading a sequence step by step, every position looks directly at all other positions and learns how much weight
+to give each of them (\emph{attention}). Transformers are very powerful but need a lot of data. With about 11{,}600
+days and a few hundred storms, an MLP, CNN or LSTM is the more natural choice for our project.
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\textwidth}{@{}l *{3}{>{\raggedright\arraybackslash}X}@{}}
+\toprule
+ & MLP & CNN & LSTM \\
+\midrule
+Input & a fixed list of numbers & a sequence or image & a sequence of any length \\
+Main idea & weighted sums and ReLU, layer after layer & small filters with shared weights slide over the input &
+  a memory cell updated step by step, controlled by gates \\
+Good at & general non-linear dependence & local patterns, wherever they occur & effects that build up and fade
+  over time \\
+Main settings & number of layers and neurons & number of filters, filter width, pooling & hidden size, number of
+  layers, window length \\
+Weights in our example$^{*}$ & $18{,}626$ (one hidden layer of 64) & $3{,}490$ & $5{,}298$ \\
+\bottomrule
+\end{tabularx}\\[2pt]
+{\footnotesize $^{*}$All three read 4 covariates over 72 hours and output $(a_1,a_2)$.}
+\end{center}
+
+% ###########################################################################
+\part{Worked example: density estimation}
+
+% ===========================================================================
+\section{The task: predict a whole distribution}\label{sec:likelihood}
+
+We observe pairs $(x_i, z_i)$. Here $x$ is a covariate and $z\ge 0$ is an excess, for example how far a storm went
+above a threshold. We do not want one number for $z$. We want the \textbf{whole distribution} of $z$ for each $x$,
+because its tail gives the extreme quantiles. We assume a GPD with scale $\sigma>0$ and shape $\xi$, with density
+and NLL
+\begin{equation}\label{eq:nll}
+  f(z;\sigma,\xi) = \frac{1}{\sigma}\Bigl(1+\xi\,\frac{z}{\sigma}\Bigr)^{-1/\xi-1}, \qquad
+  \ell(\sigma,\xi;z) = -\log f(z;\sigma,\xi) = \log\sigma + \Bigl(1+\frac{1}{\xi}\Bigr)
+  \log\Bigl(1+\xi\,\frac{z}{\sigma}\Bigr).
+\end{equation}
+A larger $\sigma$ stretches the distribution; a larger $\xi$ makes the tail heavier. To keep the hand calculations
+short, we fix $\xi=0.5$ and only learn $\sigma$.
+
+\Cref{fig:likelihood}(a) shows simulated data from the EQRN warm-up: $x\sim U(-1,1)$ and
+$z\mid x\sim\mathrm{GPD}\bigl(\sigma(x)=e^{0.3+x},\ \xi=0.5\bigr)$. The spread grows with $x$, so \textbf{$\sigma$ must
+be a function of $x$}. \Cref{fig:likelihood}(b) shows maximum likelihood at work for the 186 points with
+$x\approx0.5$: the average NLL is smallest at $\sigma=2.17$, close to the true $\sigma(0.5)=e^{0.8}=2.23$.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_likelihood.pdf}
+  \caption{(a) 2{,}000 simulated excesses with the true median and 0.9 quantile. (b) For the points in the shaded
+  strip, the average NLL of \eqref{eq:nll} for different values of a constant $\sigma$. The minimum is the
+  maximum-likelihood estimate.}
+  \label{fig:likelihood}
+\end{figure}
+
+\paragraph{The three ingredients for this task.} The \emph{model} is any network from \cref{sec:arch} with two
+outputs $a_1,a_2$. Because $\sigma$ must be positive and $\xi$ should stay in a sensible range, the outputs are
+transformed as in the EQRN project:
+\[
+  \sigma = \softplus(a_1) = \log\bigl(1+e^{a_1}\bigr) > 0, \qquad \xi = 0.5 + \tanh(a_2)\in(-0.5,\,1.5).
+\]
+The \emph{loss} is the average GPD NLL, $L(\theta)=\frac1n\sum_i \ell\bigl(\sigma_\theta(x_i),\xi_\theta(x_i);z_i\bigr)$.
+The \emph{optimiser} is gradient descent with backpropagation. This is exactly the second step of
+EQRN~\cite{pasche2024}.
+
+% ===========================================================================
+\section{The MLP by hand}\label{sec:mlp_example}
+
+Take the smallest useful network: one input $x$, two hidden ReLU neurons, one output $a$, and $\sigma=\softplus(a)$.
+The weights are $w_1=1$, $b_1=0$, $w_2=-1$, $b_2=0.2$ for the hidden neurons and $v_1=0.8$, $v_2=0.5$, $c=0.3$ for
+the output. One data point: $x=0.5$, $z=2$.
+
+\paragraph{Forward pass.}
+\begingroup\interdisplaylinepenalty=10000 % keep these four lines on one page
+\begin{align*}
+  s_1 &= 1\cdot0.5+0 = 0.5,          & h_1&=\ReLU(0.5)=0.5,\\
+  s_2 &= -1\cdot0.5+0.2 = -0.3,      & h_2&=\ReLU(-0.3)=0,\\
+  a   &= 0.8\cdot0.5+0.5\cdot0+0.3 = 0.7, & \sigma &= \softplus(0.7)=1.103,\\
+  \ell &= \log 1.103 + 3\log\bigl(1+0.5\cdot2/1.103\bigr) = 2.034 . &&
+\end{align*}
+\endgroup
+
+\paragraph{Backward pass.} The chain rule, from the loss backwards:
+\begin{align*}
+  \frac{\partial\ell}{\partial\sigma} &= \frac1\sigma-\Bigl(1+\frac1\xi\Bigr)\frac{\xi z/\sigma^2}{1+\xi z/\sigma}
+     = -0.387 && \text{(negative: a larger $\sigma$ would fit better)},\\
+  \frac{\partial\sigma}{\partial a} &= \sig(a) = 0.668 && \text{(the slope of softplus)},\\
+  \frac{\partial\ell}{\partial a} &= -0.387\cdot0.668 = -0.258 .
+\end{align*}
+From here every weight gets its share. The output weight $v_1$ multiplies $h_1$, so
+$\partial\ell/\partial v_1 = -0.258\cdot h_1 = -0.129$. The hidden weight $w_1$ acts through $h_1$ and $v_1$, so
+$\partial\ell/\partial w_1 = -0.258\cdot v_1\cdot 1\cdot x = -0.103$ (the 1 is the slope of the ReLU, because
+$s_1>0$). Neuron 2 is switched off ($s_2<0$), so its weights get gradient zero on this point.
+
+\paragraph{Gradient step.} With $\eta=0.5$, for example $v_1\leftarrow0.8-0.5\cdot(-0.129)=0.865$. After updating all
+weights, a new forward pass gives $\sigma=1.294$ and $\ell=1.976$: the loss went down. For this single point the best
+possible $\sigma$ is $z=2$. With many points, the network moves $\sigma_\theta(x)$ towards the value that fits all
+points with a similar $x$, which is the true $\sigma(x)$ in \cref{fig:likelihood}(b).
+
+% ===========================================================================
+\section{A CNN on hourly data}\label{sec:cnn_example}
+
+Now the input is a sequence: hourly $B_z$ on 10 May 2024, the start of the large storm. Take one filter with weights
+$(-\tfrac13,-\tfrac13,-\tfrac13)$ and bias $-5$. Then $s_t=-(\text{mean }B_z\text{ of the last 3 hours})-5$, so the
+feature switches on only when the 3-hour mean $B_z$ is below $-5$\,nT, that is, strongly southward. \Cref{fig:cnn}
+shows the result: zero before the storm, and a peak of 20.2 at 22 UT after three hours of $B_z$ between $-14$ and
+$-35$\,nT. In a real CNN the filter weights are not chosen by hand; they are learned by the same backpropagation as in
+\cref{sec:mlp_example}. The features are pooled, passed to a small MLP, and turned into $\sigma$ and $\xi$ as above.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1.25cm,
+  cell/.style={draw, minimum width=1.15cm, minimum height=6mm, font=\footnotesize, inner sep=0pt},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+  \foreach \v [count=\k] in {-1.0,-0.6,1.9,-5.9,-18.0,-1.2,-26.9,-35.0,-13.7,4.8}
+    \node[cell, fill=blue!6] (u\k) at (\k,0) {$\v$};
+  \node[anchor=east, font=\footnotesize] at (0.45,0) {input $B_z$};
+  \foreach \h [count=\k] in {14,...,23}
+    \node[font=\scriptsize, gray] at (\k,0.55) {\h\,UT};
+  \foreach \v [count=\k from 3] in {0,0,2.3,3.4,10.4,16.0,20.2,9.6}
+    \node[cell, fill=orange!10] (f\k) at (\k,-2.2) {$\v$};
+  \node[anchor=east, font=\footnotesize] at (0.45,-2.2) {feature};
+  \begin{scope}[on background layer]
+    \node[draw=red!70!black, very thick, rounded corners=2pt, fit=(u7)(u9), inner sep=2pt] (win) {};
+  \end{scope}
+  \node[draw=red!70!black, thick, rounded corners=2pt, fill=white, font=\footnotesize, align=center] (k) at (8,-1.1)
+    {filter $(-\frac13,-\frac13,-\frac13)$, bias $-5$, ReLU};
+  \draw[arr, red!70!black] (win.south) -- (k.north);
+  \draw[arr, red!70!black] (k.south) -- (f9.north);
+\end{tikzpicture}
+\caption{One convolution filter on real hourly $B_z$ (nT) from 10 May 2024. The same three weights are applied to
+every 3-hour window; the red window (20--22 UT) gives the largest feature.}
+\label{fig:cnn}
+\end{figure}
+
+% ===========================================================================
+\section{An LSTM that behaves like the ring current}\label{sec:lstm_example}
+
+The LSTM has a nice physical reading for storms. Burton et al.~\cite{burton1975} modelled Dst with the rule
+\enquote{each hour, the ring current loses a fixed share of its energy and gains an amount driven by $V\cdot B_s$}.
+That is exactly the LSTM memory update $c_t=f\,c_{t-1}+i_t\,g_t$: the forget gate plays the \emph{recovery}, and the
+input gate times the candidate plays the \emph{energy input}.
+
+Take one LSTM cell with hand-picked weights: input $u_t=V\cdot B_s/10$ (in units of 10\,mV/m); forget gate fixed at
+$f=\sig(2.2)=0.90$; input gate $i_t=\sig(4u_t-2)$, almost closed when $u_t\approx0$ and almost open when $u_t>1$;
+candidate $g_t=\tanh(u_t)$. Fed with the real hourly data of 10 May 2024:
+
+\begin{center}
+\small
+\begin{tabular}{@{}l*{10}{r}@{}}
+\toprule
+Hour (UT)                   & 14 & 15 & 16 & 17 & 18 & 19 & 20 & 21 & 22 & 23 \\
+input $u_t$                 & 0.04 & 0.03 & 0.00 & 0.34 & 1.25 & 0.08 & 1.89 & 2.44 & 1.00 & 0.00 \\
+input gate $i_t$            & 0.14 & 0.13 & 0.12 & 0.34 & 0.95 & 0.16 & 1.00 & 1.00 & 0.88 & 0.12 \\
+memory $c_t$                & 0.01 & 0.01 & 0.01 & 0.12 & 0.92 & 0.84 & 1.71 & 2.52 & 2.94 & 2.65 \\
+\midrule
+Dst (nT), for comparison    & 10 & 23 & 25 & 66 & $-33$ & $-131$ & $-157$ & $-277$ & $-339$ & $-308$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Before the storm the gate is almost closed and the memory stays near zero. At 18 UT strong energy input
+opens the gate and the memory jumps to 0.92. At 19 UT the input almost stops, but the memory only drops to 0.84: the
+cell \textbf{remembers} that a storm is under way. From 20 to 22 UT the memory builds up to 2.94 while Dst falls to
+$-339$\,nT, and at 23 UT it starts to decay, like the recovery. In a real LSTM these weights are learned. In the
+recurrent EQRN~\cite{pasche2024} an LSTM reads the covariates of the last few days, its final output $h_t$ goes
+through a small output layer to $\sigma$ and $\xi$, and the loss is again the GPD NLL \eqref{eq:nll}.
+
+% ===========================================================================
+\section{What changes and what stays the same}
+
+Across the three networks only the \textbf{model} changes: how the input is read (a list, a sliding filter, a
+memory). The other two ingredients stay exactly the same: the outputs become $\sigma=\softplus(a_1)$ and
+$\xi=0.5+\tanh(a_2)$, the \textbf{loss} is the GPD negative log-likelihood, and the \textbf{optimiser} is
+backpropagation with gradient steps and early stopping. That is the whole idea of density estimation with deep
+learning: choose the distribution, let the network output its parameters, and train by maximum likelihood.
+
+% ===========================================================================
+\begin{thebibliography}{99}
+\small
+\setlength{\itemsep}{1pt}
+
+\bibitem{bengio1994} Bengio, Y., Simard, P. and Frasconi, P. (1994). Learning long-term dependencies with gradient
+  descent is difficult. \emph{IEEE Transactions on Neural Networks}, 5(2), 157--166.
+  \href{https://doi.org/10.1109/72.279181}{doi:10.1109/72.279181}
+
+\bibitem{bishop1994} Bishop, C.\,M. (1994). \emph{Mixture density networks}. Technical report NCRG/94/004, Aston
+  University, Birmingham.
+
+\bibitem{burton1975} Burton, R.\,K., McPherron, R.\,L. and Russell, C.\,T. (1975). An empirical relationship
+  between interplanetary conditions and Dst. \emph{Journal of Geophysical Research}, 80(31), 4204--4214.
+  \href{https://doi.org/10.1029/JA080i031p04204}{doi:10.1029/JA080i031p04204}
+
+\bibitem{cho2014} Cho, K. et al. (2014). Learning phrase representations using RNN encoder--decoder for statistical
+  machine translation. \emph{Proceedings of EMNLP 2014}, 1724--1734. arXiv:1406.1078.
+
+\bibitem{gers2000} Gers, F.\,A., Schmidhuber, J. and Cummins, F. (2000). Learning to forget: continual prediction
+  with LSTM. \emph{Neural Computation}, 12(10), 2451--2471.
+  \href{https://doi.org/10.1162/089976600300015015}{doi:10.1162/089976600300015015}
+
+\bibitem{goodfellow2016} Goodfellow, I., Bengio, Y. and Courville, A. (2016). \emph{Deep Learning}. MIT Press.
+  \url{https://www.deeplearningbook.org}
+
+\bibitem{hochreiter1997} Hochreiter, S. and Schmidhuber, J. (1997). Long short-term memory.
+  \emph{Neural Computation}, 9(8), 1735--1780.
+  \href{https://doi.org/10.1162/neco.1997.9.8.1735}{doi:10.1162/neco.1997.9.8.1735}
+
+\bibitem{hornik1989} Hornik, K., Stinchcombe, M. and White, H. (1989). Multilayer feedforward networks are universal
+  approximators. \emph{Neural Networks}, 2(5), 359--366.
+  \href{https://doi.org/10.1016/0893-6080(89)90020-8}{doi:10.1016/0893-6080(89)90020-8}
+
+\bibitem{jozefowicz2015} Jozefowicz, R., Zaremba, W. and Sutskever, I. (2015). An empirical exploration of recurrent
+  network architectures. \emph{Proceedings of the 32nd International Conference on Machine Learning (ICML)},
+  2342--2350.
+
+\bibitem{kingma2015} Kingma, D.\,P. and Ba, J. (2015). Adam: a method for stochastic optimization.
+  \emph{International Conference on Learning Representations (ICLR)}. arXiv:1412.6980.
+
+\bibitem{lecun1998} LeCun, Y., Bottou, L., Bengio, Y. and Haffner, P. (1998). Gradient-based learning applied to
+  document recognition. \emph{Proceedings of the IEEE}, 86(11), 2278--2324.
+  \href{https://doi.org/10.1109/5.726791}{doi:10.1109/5.726791}
+
+\bibitem{pasche2024} Pasche, O.\,C. and Engelke, S. (2024). Neural networks for extreme quantile regression with an
+  application to forecasting of flood risk. \emph{Annals of Applied Statistics}, 18(4), 2818--2839.
+  \href{https://doi.org/10.1214/24-AOAS1907}{doi:10.1214/24-AOAS1907}
+
+\bibitem{rumelhart1986} Rumelhart, D.\,E., Hinton, G.\,E. and Williams, R.\,J. (1986). Learning representations by
+  back-propagating errors. \emph{Nature}, 323, 533--536.
+  \href{https://doi.org/10.1038/323533a0}{doi:10.1038/323533a0}
+
+\bibitem{vaswani2017} Vaswani, A. et al. (2017). Attention is all you need. \emph{Advances in Neural Information
+  Processing Systems}, 30. arXiv:1706.03762.
+
+\end{thebibliography}
+
+\end{document}

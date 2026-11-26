@@ -1,0 +1,632 @@
+% !TEX program = pdflatex
+% !TEX TS-program = pdflatex
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% Encoding, language and typography
+% ---------------------------------------------------------------------------
+\usepackage[T1]{fontenc}        % proper 8-bit font encoding
+\usepackage{lmodern}            % scalable Latin Modern fonts
+\usepackage[english]{babel}     % language rules (hyphenation, also used by spell checkers)
+\usepackage{csquotes}           % correct quotation marks: \enquote{...}
+\usepackage{microtype}          % better justification and spacing
+\usepackage{setspace}           % line spacing control
+\setstretch{1.1}
+
+% ---------------------------------------------------------------------------
+% Page layout and headers
+% ---------------------------------------------------------------------------
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{Geomagnetic storms project --- Extreme value theory}
+\fancyfoot[C]{\thepage\ of \pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\headheight}{14pt}
+
+% ---------------------------------------------------------------------------
+% Mathematics
+% ---------------------------------------------------------------------------
+\usepackage{amsmath}            % core math environments
+\usepackage{amssymb}            % extra symbols (\mathbb, \nexists, ...)
+\usepackage{amsfonts}
+\usepackage{mathtools}          % fixes and extensions to amsmath
+\usepackage{amsthm}             % theorem environments
+\usepackage{bm}                 % bold math symbols: \bm{\beta}
+\allowdisplaybreaks             % let long equation blocks break across pages
+
+\DeclarePairedDelimiter{\abs}{\lvert}{\rvert}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\PP}{\mathbb{P}}
+\newcommand{\Fbar}{\bar F}
+\newcommand{\Hbar}{\bar H}
+\newcommand{\bx}{\bm{x}}
+\newcommand{\bX}{\bm{X}}
+\newcommand{\bbeta}{\bm{\beta}}
+\newcommand{\GPD}{\mathrm{GPD}}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+
+% ---------------------------------------------------------------------------
+% Figures, tables, lists
+% ---------------------------------------------------------------------------
+\usepackage{graphicx}
+\usepackage{booktabs}           % professional tables
+\usepackage{enumitem}           % customizable lists
+\usepackage{tabularx}
+\usepackage[font=small,labelfont=bf]{caption}
+\graphicspath{{figures/}}
+\setlist{itemsep=1pt,topsep=3pt}
+
+% A box for the one idea to remember in each section
+\newcommand{\keyidea}[1]{%
+  \par\smallskip\noindent\fcolorbox{blue!40!black}{blue!5}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{%
+  \textbf{Key idea.} #1}}\par\smallskip}
+
+% ---------------------------------------------------------------------------
+% Hyperlinks and cross-references (load last)
+% ---------------------------------------------------------------------------
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\hypersetup{
+  pdftitle={Why exceedances follow a generalised Pareto distribution},
+  pdfauthor={Christian Ulrik Niekrenz},
+  pdfsubject={Geomagnetic storms project}
+}
+
+% ===========================================================================
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries Why exceedances follow a generalised Pareto distribution}\\[0.3em]
+  {\large Extreme value theory from maxima to exceedances, and how the tail can depend on covariates}\\[0.6em]
+  \textbf{Name:} Christian Ulrik Niekrenz \qquad
+  \textbf{Student ID:} 21435375 \qquad 25 November 2026
+\end{center}
+
+\noindent\textit{This note explains the theory behind the GPD step of EQRN, with the intuition next to each result.
+\Cref{sec:why} says why we need a theory at all. \Cref{sec:maxima} shows why maxima have only one possible limit,
+the GEV. \Cref{sec:gpd} turns that into the GPD for exceedances. \Cref{sec:covariates} lets the GPD depend on
+covariates. Every number and figure is made by \texttt{docs/evt/make\_figures.py} from the OMNI data (1995--2026).}
+
+% ===========================================================================
+\section{Why we need a theory for the tail}\label{sec:why}
+
+We have $11{,}642$ days of OMNI data, and for each day the storm strength $Y=-\min\mathrm{Dst}$ (in nT). The
+largest value is 422\,nT, on 20 November 2003. A power-grid operator wants the level that is exceeded once in 100
+years. The data cannot answer this directly: above the largest observation the empirical distribution says
+\enquote{probability zero}, and close to it there are only a handful of points. We need a \textbf{model for the shape
+of the tail} that we can trust beyond the data.
+
+Guessing a distribution (normal, lognormal, \dots) and fitting it to all data does not work. The fit is dominated
+by the thousands of quiet days, and different distributions that fit the body equally well give very different
+tails. What we want is a result like the central limit theorem: one that says what the tail must look like,
+\emph{whatever} the distribution is. Extreme value theory (EVT) gives exactly that.
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+ & Central limit theorem & Extreme value theory \\
+\midrule
+Looks at & the average of $n$ values & the maximum of $n$ values, or values above a high threshold \\
+Limit & normal, always & GEV for maxima, GPD for exceedances, with one shape parameter $\xi$ \\
+Holds for & every distribution with finite variance & almost every continuous distribution \\
+Used for & confidence intervals for means & extrapolation to levels never observed \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\keyidea{We cannot estimate a 100-year level from 32 years of data without a model for the tail. EVT says which
+model: whatever the distribution of $Y$, the values above a high threshold are approximately GPD.}
+
+% ===========================================================================
+\section{Maxima: only one family of limits}\label{sec:maxima}
+
+\subsection{The distribution of a maximum}
+
+Let $Y_1,\dots,Y_n$ be independent with distribution function $F$, and write $\Fbar(y)=1-F(y)=\PP(Y>y)$ for the
+\emph{survival function}. The maximum $M_n=\max(Y_1,\dots,Y_n)$ is at most $y$ exactly when every $Y_i$ is, so
+\[
+  \PP(M_n\le y) = F(y)^n.
+\]
+As $n$ grows, this goes to 0 for every $y$ below the upper end of the distribution: the maximum just keeps growing.
+As with the CLT, we need to centre and scale. The question is whether there are constants $a_n>0$ and $b_n$ such that
+$(M_n-b_n)/a_n$ has a non-trivial limit.
+
+\subsection{The one limit that does all the work}
+
+Choose a level $y_n$ that grows with $n$. Then
+\begin{equation}\label{eq:poisson}
+  \PP(M_n\le y_n) = \bigl(1-\Fbar(y_n)\bigr)^n \;\longrightarrow\; e^{-\lambda}
+  \qquad\text{whenever}\qquad n\,\Fbar(y_n)\to\lambda,
+\end{equation}
+because $(1-\lambda/n)^n\to e^{-\lambda}$. There is a nice way to read this. The number $N$ of values above $y_n$ is
+binomial with mean $n\Fbar(y_n)\approx\lambda$, and for a rare event it is approximately \textbf{Poisson}. The maximum
+stays below $y_n$ exactly when $N=0$, and a Poisson count is zero with probability $e^{-\lambda}$. So:
+\[
+  \PP(\text{maximum}\le\text{level}) \approx \exp\bigl(-\text{expected number of values above the level}\bigr).
+\]
+Everything therefore depends on how the expected count $n\Fbar(a_ny+b_n)$ behaves. If it converges to some function
+$T(y)$ for every $y$, then
+\begin{equation}\label{eq:T}
+  \PP\Bigl(\frac{M_n-b_n}{a_n}\le y\Bigr)\;\longrightarrow\;G(y)=\exp\bigl(-T(y)\bigr).
+\end{equation}
+
+\subsection{Three examples by hand}
+
+\paragraph{Exponential.} $\Fbar(y)=e^{-y}$. Take $b_n=\log n$, $a_n=1$. Then $n\Fbar(y+\log n)=n\,e^{-y}/n=e^{-y}$,
+so $T(y)=e^{-y}$ and $G(y)=\exp(-e^{-y})$, the \textbf{Gumbel} distribution. The maximum grows like $\log n$.
+
+\paragraph{Pareto.} $\Fbar(y)=y^{-\alpha}$ for $y\ge1$. Take $a_n=n^{1/\alpha}$, $b_n=0$. Then
+$n\Fbar(n^{1/\alpha}y)=n\,n^{-1}y^{-\alpha}=y^{-\alpha}$, so $G(y)=\exp(-y^{-\alpha})$ for $y>0$, the \textbf{Fréchet}
+distribution. The maximum grows like a power of $n$, much faster than $\log n$.
+
+\paragraph{Uniform.} $\Fbar(y)=1-y$ on $[0,1]$. Take $b_n=1$, $a_n=1/n$. Then $n\Fbar(1+y/n)=-y$ for $y\le0$, so
+$G(y)=e^{y}$ for $y\le0$ and $G(y)=1$ above, the (reversed) \textbf{Weibull} distribution. The maximum can never pass
+1; it creeps up to it at speed $1/n$.
+
+\Cref{fig:maxima} shows the exact distributions $F(a_ny+b_n)^n$ for $n=2,5,50$. They settle on the limit quickly.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_maxima.pdf}
+  \caption{Exact distribution of the normalised maximum of $n$ draws (blue, darker for larger $n$) and the limit
+  (orange dashed). Three different tails give three different limits, but all three are members of one family, the
+  GEV.}
+  \label{fig:maxima}
+\end{figure}
+
+\subsection{The extremal types theorem}
+
+The three limits look different, but all are one family with a single shape parameter $\xi$.
+
+\begin{theorem}[Fisher--Tippett--Gnedenko~\cite{fisher1928,gnedenko1943}]\label{thm:gev}
+If there are constants $a_n>0$ and $b_n$ such that $\PP\bigl((M_n-b_n)/a_n\le y\bigr)$ converges to a non-degenerate
+distribution function $G$, then $G(y)=G_\xi\bigl((y-\mu)/\sigma\bigr)$ for some $\mu$, $\sigma>0$ and $\xi\in\R$, where
+\[
+  G_\xi(y)=\exp\Bigl(-\bigl(1+\xi y\bigr)_+^{-1/\xi}\Bigr), \qquad (a)_+=\max(a,0),
+\]
+is the \textbf{generalised extreme value} (GEV) distribution, and $G_0(y)=\exp(-e^{-y})$ is read as the limit
+$\xi\to0$.
+\end{theorem}
+
+\noindent The Gumbel is $\xi=0$, the Fréchet with index $\alpha$ is $\xi=1/\alpha>0$, and the Weibull is $\xi<0$
+(the uniform gives $\xi=-1$). In the language of \eqref{eq:T}: $T(y)=(1+\xi y)_+^{-1/\xi}$.
+
+\subsection{Why only this family? Max-stability}
+
+The theorem looks like magic, but the reason is a simple self-consistency argument. The maximum of $nk$ values is
+the maximum of $k$ independent block maxima, each over $n$ values:
+\[
+  \PP(M_{nk}\le y) = \PP(M_n\le y)^k.
+\]
+If $M_n$ (normalised) tends to $G$, so does $M_{nk}$, because it is just a larger sample. The equation then says that
+$G^k$ must again be $G$, up to a change of location and scale: $G(y)^k=G(A_ky+B_k)$. A limit must be
+\textbf{max-stable}. Taking $-\log$ gives $k\,T(y)=T(A_ky+B_k)$: with $k$ times more blocks, the expected number of
+exceedances of a level is $k$ times larger, and this must be the same as the expected count at a shifted and
+stretched level.
+
+Now solve the equation. Let $U(t)$ be the level that is exceeded on average once in $t$ blocks, so $T(U(t))=1/t$. This
+is the \emph{return level} for $t$ blocks. In terms of $U$ the equation says that stretching the return period by
+any factor $s$ only changes the return level by a location and scale, $U(st)=A_s\,U(t)+B_s$ (the argument with
+integer $k$ extends to all real $s>0$). Differentiate with respect to $t$:
+\[
+  s\,U'(st)=A_s\,U'(t) \qquad\Longrightarrow\qquad \frac{U'(st)}{U'(t)}=\frac{A_s}{s}=:g(s)\ \text{ for every } t.
+\]
+Then $g(st)=g(s)g(t)$, and the only continuous solutions of this equation are powers, $g(s)=s^{\xi-1}$ for some
+$\xi$. So $U'(t)=c\,t^{\xi-1}$ and, integrating,
+\begin{equation}\label{eq:returnlevel}
+  U(t)=\mu+c\,\frac{t^{\xi}-1}{\xi} \qquad(\text{and } U(t)=\mu+c\log t \text{ for } \xi=0).
+\end{equation}
+Solving $y=U(t)$ for $t$ and using $T(y)=1/t$ gives $T(y)=\bigl(1+\xi(y-\mu)/c\bigr)^{-1/\xi}$, which is the GEV. So
+the GEV is not one choice among many: it is the only shape that is consistent with \enquote{the maximum of maxima is
+again a maximum}. (This sketch assumes $U$ is smooth; a rigorous proof is in~\cite[Ch.~1]{dehaan2006}.)
+
+\paragraph{What $\xi$ means.} Equation~\eqref{eq:returnlevel} is the best way to remember $\xi$: it says \textbf{how
+fast the return level grows with the return period}.
+\begin{itemize}
+  \item $\xi>0$ (heavy tail): $U(t)$ grows like a power $t^{\xi}$. Doubling the return period multiplies the excess
+  over $\mu$ by about $2^{\xi}$. Examples: Pareto, Student-$t_\nu$ ($\xi=1/\nu$), Cauchy ($\xi=1$).
+  \item $\xi=0$ (light tail): $U(t)$ grows like $\log t$. Doubling the return period adds a constant. Examples:
+  normal, exponential, gamma, lognormal.
+  \item $\xi<0$ (bounded tail): $U(t)$ approaches a ceiling $\mu-c/\xi$. Examples: uniform, beta.
+\end{itemize}
+Almost every continuous distribution in statistics falls into one of the three cases; we say $F$ is in the
+\emph{domain of attraction} of $G_\xi$. Exceptions exist (for example discrete distributions such as the Poisson,
+whose jumps prevent any limit), but they are rare in practice.
+
+\keyidea{The probability that the maximum stays below a level is $\exp(-\text{expected number of exceedances})$.
+Requiring the limit to be stable under taking maxima of maxima leaves only the GEV, with one shape parameter $\xi$
+that says how fast return levels grow.}
+
+% ===========================================================================
+\section{Exceedances: the generalised Pareto distribution}\label{sec:gpd}
+
+Using only one maximum per block (for example per year) throws away the other large values. It is more efficient to
+use \emph{every} value above a high threshold $u$. What is the distribution of the excess $Y-u$, given $Y>u$?
+
+\subsection{From the GEV to the GPD in one line}
+
+Take the normalisation of \cref{thm:gev}, with $\mu=0$ and $c=1$ absorbed into $a_n$ and $b_n$. Then
+$n\Fbar(b_n+a_ny)\to T(y)=(1+\xi y)^{-1/\xi}$ for every $y$, and in particular $n\Fbar(b_n)\to T(0)=1$. Divide the two:
+\[
+  \frac{\Fbar(b_n+a_ny)}{\Fbar(b_n)}\;\longrightarrow\;\frac{T(y)}{T(0)}=(1+\xi y)^{-1/\xi}.
+\]
+The left-hand side is the conditional probability $\PP(Y>b_n+a_ny\mid Y>b_n)$. Call the threshold $u=b_n$, call
+$\sigma=a_n$, and write $z=\sigma y$ for the excess. Then, for a high threshold,
+\begin{equation}\label{eq:gpd}
+  \boxed{\;\PP(Y-u>z\mid Y>u)\;\approx\;\Hbar_{\xi,\sigma}(z)=\Bigl(1+\xi\,\frac{z}{\sigma}\Bigr)_+^{-1/\xi},
+  \qquad z\ge0,\;}
+\end{equation}
+and $\Hbar_{0,\sigma}(z)=e^{-z/\sigma}$ for $\xi=0$. This is the survival function of the \textbf{generalised Pareto
+distribution} $\GPD(\sigma,\xi)$. The excess is always $\ge0$; for $\xi<0$ it is also at most $\sigma/\abs{\xi}$.
+
+So the GPD is not a new assumption. It is the GEV's tail function $T$, looked at from the threshold upwards, and it
+has the \textbf{same shape $\xi$}. The GEV answers \enquote{how large is the largest of $n$ values}; the GPD answers
+\enquote{how far above $u$ does a value go, given that it exceeds $u$}. Both come from the same $T$.
+
+\begin{theorem}[Pickands--Balkema--de Haan~\cite{balkema1974,pickands1975}]\label{thm:pbdh}
+$F$ is in the domain of attraction of $G_\xi$ if and only if there is a function $\sigma(u)>0$ such that
+\[
+  \lim_{u\to y_F}\;\sup_{0\le z<y_F-u}\;\Bigl\lvert\,\PP(Y-u>z\mid Y>u)-\Hbar_{\xi,\sigma(u)}(z)\Bigr\rvert = 0,
+\]
+where $y_F\le\infty$ is the upper end point of $F$.
+\end{theorem}
+
+\noindent In words: the excess distribution gets uniformly close to a GPD as the threshold rises, with a scale that
+depends on the threshold and a shape that does not. A natural choice of scale is $\sigma(u)=\Fbar(u)/f(u)$, the
+inverse of the hazard rate: it makes the conditional survival function and the GPD start with the same slope
+$-1/\sigma$ at $z=0$.
+
+\subsection{Threshold stability: the defining property of the GPD}
+
+Suppose $Z\sim\GPD(\sigma,\xi)$ already, and we raise the threshold by $v$. The excess above $v$ is
+\[
+  \PP(Z-v>z\mid Z>v)=\frac{\bigl(1+\xi(v+z)/\sigma\bigr)^{-1/\xi}}{\bigl(1+\xi v/\sigma\bigr)^{-1/\xi}}
+  =\Bigl(1+\xi\,\frac{z}{\sigma+\xi v}\Bigr)^{-1/\xi},
+\]
+which is again a GPD, with the \textbf{same shape $\xi$} and scale $\sigma_v=\sigma+\xi v$, a linear function of the
+threshold. The GPD is the only distribution with this property. For $\xi=0$ it is the memoryless property of the
+exponential: however long you have waited, the remaining wait has the same distribution.
+
+This is the intuition behind \cref{thm:pbdh}. If the excess distributions settle on some limit as $u$ grows, raising
+the threshold a little further cannot change that limit except for its scale. So the limit must be stable under
+thresholding, and that leaves only the GPD. Two practical consequences:
+\begin{itemize}
+  \item \textbf{$\xi$ does not depend on the threshold, but $\sigma$ does.} If the GPD holds above $u_0$, the
+  estimated $\xi$ should stay roughly constant for every higher threshold (a \emph{threshold stability plot}).
+  \item \textbf{The mean excess is linear.} For $\xi<1$ the mean of a GPD is $\sigma/(1-\xi)$, so
+  $\E[Y-u\mid Y>u]=(\sigma_{u_0}+\xi(u-u_0))/(1-\xi)$ is a straight line in $u$ with slope $\xi/(1-\xi)$ (a
+  \emph{mean excess plot}).
+\end{itemize}
+
+\subsection{Two exact checks: a power law and the normal}
+
+\paragraph{Heavy tails ($\xi>0$): scale invariance.} Let $\Fbar(y)=L(y)\,y^{-1/\xi}$, where $L$ changes slowly
+($L(ty)/L(y)\to1$; for the Pareto $L$ is constant). With $\sigma(u)=\xi u$,
+\[
+  \PP\bigl(Y-u>\xi u\,s\mid Y>u\bigr)=\frac{L(u(1+\xi s))}{L(u)}\,(1+\xi s)^{-1/\xi}\;\longrightarrow\;(1+\xi s)^{-1/\xi},
+\]
+which is exactly the GPD. For a pure Pareto it holds at every threshold, not only in the limit. The intuition is
+\emph{scale invariance}: a power law looks the same at every scale. If storm strengths had a pure Pareto tail, the
+chance that a storm above 100\,nT goes beyond 200\,nT would equal the chance that a storm above 200\,nT goes beyond
+400\,nT. The scale of the excesses grows in proportion to the threshold, $\sigma(u)=\xi u$.
+
+\paragraph{The normal ($\xi=0$): slow convergence.} For large $u$, $\Fbar(u)\approx\varphi(u)/u$, with $\varphi$ the
+normal density. With $\sigma(u)=1/u$,
+\[
+  \frac{\Fbar(u+s/u)}{\Fbar(u)}\approx\frac{\varphi(u+s/u)}{\varphi(u)}\cdot\frac{u}{u+s/u}
+  =e^{-s}\cdot e^{-s^2/(2u^2)}\cdot\frac{u}{u+s/u}\;\longrightarrow\;e^{-s}.
+\]
+So the excess is asymptotically exponential, the GPD with $\xi=0$, with a scale $1/u$ that shrinks as the threshold
+rises. But the correction factors vanish only like $1/u^2$, and $u$ grows only like $\sqrt{2\log n}$. The normal
+tail is \emph{lighter} than its GPD limit at every finite threshold. \Cref{fig:exceedances} shows this: even
+above the 0.999 quantile, the probability of an excess of 4 scale units is only $0.51$ times the limit. For the
+Student-$t_4$ the approximation is much better: at the 0.999 quantile and $s=20$ it is $0.92$ times the limit.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_exceedances.pdf}
+  \caption{Exact conditional survival functions of the standardised excess $(Y-u)/\sigma(u)$, with
+  $\sigma(u)=\Fbar(u)/f(u)$, above the $\tau_0$ quantile (blue, darker for higher thresholds), and the GPD limit
+  (orange). Log scale. As the threshold rises, the curves approach the limit, fast for the $t_4$ and slowly for the
+  normal.}
+  \label{fig:exceedances}
+\end{figure}
+
+\subsection{Choosing the threshold: bias against variance}
+
+The theorem is a limit, so the threshold must be high. But a higher threshold leaves fewer exceedances. A low
+threshold gives many points but a biased fit, because the GPD is only an approximation there. A high threshold gives
+an accurate approximation but a noisy estimate. The two diagnostics above help: choose the lowest threshold above
+which the mean excess is roughly linear and $\hat\xi$ is roughly constant.
+
+\Cref{fig:dst_gpd} applies this to our data. Above about 40\,nT the mean excess of the daily storm strength rises roughly linearly, and
+$\hat\xi$ is stable around $0.3$ for thresholds between about 35 and 90\,nT. Above about 110\,nT there are too few
+points and the estimate jumps around (at the 0.99 quantile, $\hat\xi=0.08$ from 116 points, standard error 0.10). We
+take the 0.9 quantile, $u=51$\,nT, which leaves 1{,}132 exceedances. The maximum likelihood fit is
+$\hat\xi=0.31$ (standard error 0.04) and $\hat\sigma=21.6$\,nT. Panel (c) shows that the GPD follows the excesses
+over the whole range, while an exponential tail ($\xi=0$) falls far below the largest storms.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_dst_gpd.pdf}
+  \caption{GPD diagnostics for the daily storm strength $-\min\mathrm{Dst}$, 1995--2026. (a) Mean excess with 95\%
+  band. (b) Maximum likelihood $\hat\xi$ for thresholds from the 0.7 to the 0.995 quantile, with 95\% band; the
+  dashed line is the chosen $u=51$\,nT. (c) Empirical survival of the 1{,}132 excesses above $u$ (log scale), the
+  fitted GPD, and an exponential fitted to the same excesses.}
+  \label{fig:dst_gpd}
+\end{figure}
+
+\subsection{From the GPD to extreme quantiles}
+
+With $\tau_0$ the probability below the threshold, $\PP(Y>y)=\PP(Y>u)\,\PP(Y>y\mid Y>u)$, so for $y>u$
+\[
+  \PP(Y>y)\approx(1-\tau_0)\Bigl(1+\xi\,\frac{y-u}{\sigma}\Bigr)^{-1/\xi}
+  \qquad\Longrightarrow\qquad
+  Q(\tau)=u+\frac{\sigma}{\xi}\biggl[\Bigl(\frac{1-\tau_0}{1-\tau}\Bigr)^{\xi}-1\biggr].
+\]
+This is \eqref{eq:returnlevel} again: the quantile grows like a power of the return period $1/(1-\tau)$. For the Dst
+fit, $Q(0.999)$, the level exceeded on one day in 1{,}000 (about once in 2.7 years), is 273\,nT; the empirical
+0.999 quantile is 295\,nT. The level exceeded on one day in 100 years ($1-\tau=1/36{,}525$) is \textbf{875\,nT}, far
+beyond anything in the data. The threshold matters little (the 0.95 quantile threshold gives 860\,nT), but $\xi$
+matters a lot: its 95\% interval, 0.24 to 0.39, alone moves the level between about 590 and 1{,}340\,nT. An
+exponential tail fitted to the same excesses gives only 306\,nT, less than the 422\,nT already observed in 2003.
+For comparison, published estimates for the Carrington storm of 1859 range from about $-850$\,nT~\cite{siscoe2006}
+to $-1{,}760$\,nT~\cite{tsurutani2003}.
+
+\keyidea{Dividing two GEV tail probabilities gives the GPD: given a value exceeds a high threshold, its excess is
+approximately $\GPD(\sigma,\xi)$, with the same $\xi$ as for maxima. The GPD is the only distribution that keeps its
+shape when the threshold is raised, so $\xi$ is the same at every high threshold and only $\sigma$ changes.}
+
+% ===========================================================================
+\section{Letting the GPD depend on covariates}\label{sec:covariates}
+
+So far $Y_1,Y_2,\dots$ had one common distribution. But a forecast should depend on today's conditions $\bx$, such
+as the solar wind speed, $B_z$ or the current Dst. The tail of tomorrow's storm strength is much heavier after a day
+with strong southward $B_z$ than after a quiet day.
+
+\subsection{The theory needs nothing new}
+
+\Cref{thm:pbdh} is a statement about one distribution. Conditioning on $\bX=\bx$ gives one distribution $F_{\bx}$ for
+each $\bx$. If each $F_{\bx}$ is in some domain of attraction, the theorem applies to each of them separately: for a
+threshold $u(\bx)$ that is high \emph{for that $\bx$},
+\begin{equation}\label{eq:condgpd}
+  \PP\bigl(Y-u(\bx)>z\mid Y>u(\bx),\,\bX=\bx\bigr)\;\approx\;
+  \Bigl(1+\xi(\bx)\,\frac{z}{\sigma(\bx)}\Bigr)_+^{-1/\xi(\bx)}.
+\end{equation}
+So the conditional tail is a GPD whose two parameters are \textbf{functions of the covariates}. Modelling the tail
+with covariates means estimating three functions: the threshold $u(\bx)$, the scale $\sigma(\bx)$ and the shape
+$\xi(\bx)$.
+
+\subsection{\texorpdfstring{What $\sigma(\bx)$ and $\xi(\bx)$ mean}{What sigma(x) and xi(x) mean}: the
+location--scale example}
+
+Suppose the covariates move and stretch the distribution, $Y=m(\bx)+s(\bx)\,\varepsilon$, with noise $\varepsilon$ that
+does not depend on $\bx$. Take the threshold at the conditional quantile, $u(\bx)=m(\bx)+s(\bx)\,q_\varepsilon$, where
+$q_\varepsilon$ is the $\tau_0$ quantile of $\varepsilon$. Then
+\[
+  Y-u(\bx)\;\big|\;Y>u(\bx) \;=\; s(\bx)\,\bigl(\varepsilon-q_\varepsilon\;\big|\;\varepsilon>q_\varepsilon\bigr)
+  \;\approx\; s(\bx)\cdot\GPD(\sigma_\varepsilon,\xi_\varepsilon)=\GPD\bigl(s(\bx)\,\sigma_\varepsilon,\;\xi_\varepsilon\bigr).
+\]
+The covariates enter only through the scale, $\sigma(\bx)=s(\bx)\,\sigma_\varepsilon$, and the shape stays constant.
+In words: \textbf{$\sigma(\bx)$ says how large the big events are under conditions $\bx$; $\xi(\bx)$ says how
+heavy-tailed they are}. A covariate that only makes storms bigger changes $\sigma$. A covariate that changes the
+physics, for example by making runaway storms more likely, changes $\xi$. Because $\xi$ is much harder to estimate
+than $\sigma$, it is common to let only $\sigma$ depend on $\bx$ at first and keep $\xi$ constant.
+
+\subsection{Choosing the threshold: constant or covariate-dependent}
+
+There are two ways to choose the threshold, and \cref{fig:thresholds} shows why the choice matters. The data are
+simulated from the location--scale model above with $s(x)=e^{0.3+x}$ and $\varepsilon\sim t_4$ ($\xi=0.25$).
+
+\paragraph{Constant threshold~\cite{davison1990}.} One $u$ for all $\bx$. Then the exceedance probability
+$\zeta(\bx)=\PP(Y>u\mid\bx)$ depends on $\bx$ and needs its own model, usually a logistic regression, and the excesses
+are modelled as $\GPD(\sigma(\bx),\xi(\bx))$. The problem is that the same $u$ is far in the tail for quiet
+conditions and in the middle of the distribution for active ones. In \cref{fig:thresholds}(a) only 1\% of the points
+with $x<-0.5$ exceed $u$ but 21\% of those with $x>0.5$ do. The quiet side has too few exceedances to learn from,
+and on the active side the threshold is too low for the GPD approximation to be good.
+
+\paragraph{Covariate-dependent threshold~\cite{northrop2011,pasche2024}.} Take $u(\bx)=Q_{\bx}(\tau_0)$, the
+conditional $\tau_0$ quantile, estimated by quantile regression. Then $\PP(Y>u(\bx)\mid\bx)=1-\tau_0$ for every $\bx$
+by construction. Every region of covariate space has about the same share of exceedances
+(\cref{fig:thresholds}(b): 105 against 91), the GPD approximation is equally good everywhere, and no model for
+$\zeta(\bx)$ is needed. The extreme quantile follows from the tail formula, now with $\bx$ everywhere:
+\begin{equation}\label{eq:condquantile}
+  Q_{\bx}(\tau)=Q_{\bx}(\tau_0)+\frac{\sigma(\bx)}{\xi(\bx)}
+  \biggl[\Bigl(\frac{1-\tau_0}{1-\tau}\Bigr)^{\xi(\bx)}-1\biggr].
+\end{equation}
+This is the route EQRN takes: step 1 is quantile regression for $Q_{\bx}(\tau_0)$, step 2 a network for
+$\sigma(\bx)$ and $\xi(\bx)$. By threshold stability, a different threshold function changes $\sigma(\bx)$ but not
+$\xi(\bx)$, so $\sigma(\bx)$ partly absorbs how the threshold was chosen.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_thresholds.pdf}
+  \caption{2{,}000 simulated points, $Y=e^{0.3+x}\varepsilon$ with $\varepsilon\sim t_4$. (a) A constant threshold
+  (the overall 0.9 quantile) is exceeded almost only for large $x$. (b) The conditional 0.9 quantile is exceeded by
+  about 10\% of the points everywhere.}
+  \label{fig:thresholds}
+\end{figure}
+
+\subsection{Fitting: maximum likelihood with parameter functions}
+
+Given the covariates, the exceedances are treated as independent, so the likelihood is the product of GPD densities.
+With $z_i=y_i-u(\bx_i)$ for the $m$ points above the threshold, the negative log-likelihood is
+\begin{equation}\label{eq:nll}
+  \ell=\sum_{i=1}^{m}\Bigl[\log\sigma(\bx_i)+\Bigl(1+\frac{1}{\xi(\bx_i)}\Bigr)
+  \log\Bigl(1+\xi(\bx_i)\,\frac{z_i}{\sigma(\bx_i)}\Bigr)\Bigr].
+\end{equation}
+The methods differ only in how $\sigma(\bx)$ and $\xi(\bx)$ are written down:
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}l >{\raggedright\arraybackslash}X l@{}}
+\toprule
+Method & $\sigma(\bx)$ and $\xi(\bx)$ & Reference \\
+\midrule
+Parametric & $\log\sigma(\bx)=\beta_0+\bbeta^\top\bx$, $\xi$ constant or linear & \cite{davison1990,coles2001} \\
+Additive model & smooth functions of each covariate & \cite{chavez2005} \\
+Gradient boosting & sums of small regression trees & \cite{velthoen2023} \\
+Extremal random forest & local likelihood with weights from a random forest & \cite{gnecco2024} \\
+Neural network (EQRN) & the two outputs of a network & \cite{pasche2024} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent The log link keeps $\sigma>0$. Flexible methods need regularisation (early stopping, penalties, few
+parameters for $\xi$), because only the exceedances, about $10\%$ of the data, carry information about the tail.
+
+\paragraph{Checking the fit.} If the model is right, $\Hbar_{\xi(\bx_i),\sigma(\bx_i)}(z_i)$ is uniform on
+$(0,1)$, so the residuals
+\[
+  e_i=\frac{1}{\xi(\bx_i)}\log\Bigl(1+\xi(\bx_i)\,\frac{z_i}{\sigma(\bx_i)}\Bigr)
+\]
+should look like a sample from the standard exponential distribution~\cite[Sec.~6.2]{coles2001}. A QQ plot of the
+$e_i$ against exponential quantiles is the covariate version of \cref{fig:dst_gpd}(c).
+
+\subsection{A worked example: tomorrow's storm given today's}
+
+The simplest covariate is persistence: today's storm strength $x$ as a predictor of tomorrow's, $Y$. This is only an
+illustration of the method, not our forecasting model. With the 11{,}641 pairs of consecutive days:
+\begin{enumerate}
+  \item \textbf{Threshold.} Linear quantile regression at $\tau_0=0.9$ gives $u(x)=22.2+0.80\,x$\,nT. 1{,}162 days
+  (10.0\%) lie above it.
+  \item \textbf{GPD.} Maximum likelihood with $\log\sigma(x)=\beta_0+\beta_1x/100$ and constant $\xi$ gives
+  $\hat\beta_0=2.73$, $\hat\beta_1=0.40$ and $\hat\xi=0.33$. Compared with a constant $\sigma$, the likelihood
+  ratio statistic is $13.6$ ($p=2\cdot10^{-4}$, one degree of freedom): the size of the excesses really does
+  depend on today's activity, beyond the shift in the threshold.
+  \item \textbf{Extreme quantiles} from \eqref{eq:condquantile}:
+\end{enumerate}
+
+\begin{center}
+\small
+\begin{tabular}{@{}l r r r r@{}}
+\toprule
+Today's strength $x$ & threshold $u(x)$ & scale $\sigma(x)$ & $Q_x(0.99)$ & $Q_x(0.999)$ \\
+\midrule
+10\,nT (quiet)        & 30\,nT  & 15.9\,nT & 85\,nT  & 202\,nT \\
+50\,nT (moderate storm) & 62\,nT  & 18.6\,nT & 126\,nT & 264\,nT \\
+150\,nT (intense storm) & 142\,nT & 27.6\,nT & 237\,nT & 441\,nT \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent The 1-in-1{,}000 level for tomorrow is more than twice as high after an intense storm day as after a quiet
+one. \Cref{fig:dst_covariate}(a) shows the three quantile curves on the data; panel (b) shows that the residuals
+follow the exponential distribution closely, with a small departure only for the few largest values.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig_dst_covariate.pdf}
+  \caption{A covariate-dependent GPD for tomorrow's storm strength given today's. (a) Data, the quantile-regression
+  threshold $u(x)$ and the GPD-based quantiles $Q_x(0.99)$ and $Q_x(0.999)$ (axes cut at 300 and 450\,nT).
+  (b) Residuals $e_i$ against standard exponential quantiles; points on the line mean a good fit.}
+  \label{fig:dst_covariate}
+\end{figure}
+
+\keyidea{Apply the GPD theorem separately for each value of the covariates: above a high threshold $u(\bx)$, the
+excess is $\GPD(\sigma(\bx),\xi(\bx))$. Taking $u(\bx)$ as a conditional quantile gives every $\bx$ the same share
+of exceedances. Then any regression method, from a linear model to a neural network, can estimate $\sigma(\bx)$ and
+$\xi(\bx)$ by minimising the GPD negative log-likelihood.}
+
+% ===========================================================================
+\section{Assumptions and caveats}\label{sec:caveats}
+
+\begin{itemize}
+  \item \textbf{It is a limit theorem.} The GPD is exact only as $u\to y_F$. At a finite threshold it is an
+  approximation, and some distributions (the normal) converge slowly. Always check the diagnostics.
+  \item \textbf{Independence.} Storms last several days, so large days come in clusters. The GPD still describes
+  the marginal tail of such dependent series under mild conditions~\cite{leadbetter1983}, but a cluster carries
+  less information than the same number of independent days. Standard errors that assume independence, like the
+  ones above, are then too small. Remedies are \emph{declustering} (keeping one peak per storm) or block bootstrap.
+  Conditioning on covariates such as today's activity explains part of the dependence.
+  \item \textbf{Stationarity.} The theory assumes the distribution does not change over time. The solar cycle
+  violates this, which is one more reason to include covariates.
+  \item \textbf{Extrapolation rests on $\xi$.} Far beyond the data, the estimated quantile is driven almost entirely
+  by $\hat\xi$, and its uncertainty grows like a power of the return period. A 100-year level from 32 years of data
+  should always be reported with an interval.
+\end{itemize}
+
+% ===========================================================================
+\section{Summary}
+
+\begin{enumerate}
+  \item The maximum stays below a level with probability $\exp(-\text{expected number of exceedances})$. Requiring
+  the limit to be stable under taking maxima of maxima leaves only the GEV family (\cref{thm:gev}).
+  \item Dividing two of its tail probabilities gives the GPD for the excesses above a high threshold, with the same
+  shape $\xi$ (\cref{thm:pbdh}). The GPD is the only distribution that keeps its shape when the threshold is raised.
+  \item $\xi$ says how fast extreme levels grow with the return period. For the daily Dst minimum $\hat\xi\approx0.3$:
+  a heavy tail, and the 100-year level lies far beyond the observed maximum.
+  \item With covariates, the theorem holds for each conditional distribution. Using a conditional quantile as the
+  threshold and modelling $\sigma(\bx)$ and $\xi(\bx)$ with any regression method gives conditional extreme quantiles
+  through \eqref{eq:condquantile}. This is exactly what EQRN does with a neural network.
+\end{enumerate}
+
+% ===========================================================================
+\begin{thebibliography}{99}
+\small
+\setlength{\itemsep}{1pt}
+
+\bibitem{balkema1974} Balkema, A.\,A. and de Haan, L. (1974). Residual life time at great age. \emph{Annals of
+  Probability}, 2(5), 792--804.
+  \href{https://doi.org/10.1214/aop/1176996548}{doi:10.1214/aop/1176996548}
+
+\bibitem{chavez2005} Chavez-Demoulin, V. and Davison, A.\,C. (2005). Generalized additive modelling of sample
+  extremes. \emph{Journal of the Royal Statistical Society: Series C}, 54(1), 207--222.
+
+\bibitem{coles2001} Coles, S. (2001). \emph{An Introduction to Statistical Modeling of Extreme Values}. Springer,
+  London.
+
+\bibitem{davison1990} Davison, A.\,C. and Smith, R.\,L. (1990). Models for exceedances over high thresholds.
+  \emph{Journal of the Royal Statistical Society: Series B}, 52(3), 393--442.
+
+\bibitem{dehaan2006} de Haan, L. and Ferreira, A. (2006). \emph{Extreme Value Theory: An Introduction}. Springer,
+  New York.
+
+\bibitem{fisher1928} Fisher, R.\,A. and Tippett, L.\,H.\,C. (1928). Limiting forms of the frequency distribution of
+  the largest or smallest member of a sample. \emph{Mathematical Proceedings of the Cambridge Philosophical Society},
+  24(2), 180--190.
+
+\bibitem{gnecco2024} Gnecco, N., Terefe, E.\,M. and Engelke, S. (2024). Extremal random forests. \emph{Journal of the
+  American Statistical Association}, 119(548), 3059--3072.
+
+\bibitem{gnedenko1943} Gnedenko, B. (1943). Sur la distribution limite du terme maximum d'une série aléatoire.
+  \emph{Annals of Mathematics}, 44(3), 423--453.
+
+\bibitem{leadbetter1983} Leadbetter, M.\,R., Lindgren, G. and Rootzén, H. (1983). \emph{Extremes and Related
+  Properties of Random Sequences and Processes}. Springer, New York.
+
+\bibitem{northrop2011} Northrop, P.\,J. and Jonathan, P. (2011). Threshold modelling of spatially dependent
+  non-stationary extremes with application to hurricane-induced wave heights. \emph{Environmetrics}, 22(7),
+  799--809.
+
+\bibitem{pasche2024} Pasche, O.\,C. and Engelke, S. (2024). Neural networks for extreme quantile regression with an
+  application to forecasting of flood risk. \emph{Annals of Applied Statistics}, 18(4), 2818--2839.
+  \href{https://doi.org/10.1214/24-AOAS1907}{doi:10.1214/24-AOAS1907}
+
+\bibitem{pickands1975} Pickands, J. (1975). Statistical inference using extreme order statistics. \emph{Annals of
+  Statistics}, 3(1), 119--131.
+  \href{https://doi.org/10.1214/aos/1176343003}{doi:10.1214/aos/1176343003}
+
+\bibitem{siscoe2006} Siscoe, G., Crooker, N.\,U. and Clauer, C.\,R. (2006). Dst of the Carrington storm of 1859.
+  \emph{Advances in Space Research}, 38(2), 173--179.
+
+\bibitem{tsurutani2003} Tsurutani, B.\,T., Gonzalez, W.\,D., Lakhina, G.\,S. and Alex, S. (2003). The extreme magnetic
+  storm of 1--2 September 1859. \emph{Journal of Geophysical Research}, 108(A7), 1268.
+
+\bibitem{velthoen2023} Velthoen, J., Dombry, C., Cai, J.-J. and Engelke, S. (2023). Gradient boosting for extreme
+  quantile regression. \emph{Extremes}, 26, 639--667.
+
+\end{thebibliography}
+
+\end{document}
