@@ -1,3 +1,125 @@
 \section{Method}\label{sec:method}
-% TODO: EQRN~\cite{pasche2024}: threshold model at tau_0, GPD network for sigma and xi, LSTM extension.
 
+We want the upper tail of tomorrow's storm strength $Y_t$ given today's covariates $\bx_t$ (\cref{sec:data}).
+Two quantities describe it: the conditional quantile and the conditional exceedance probability,
+\begin{equation}
+  Q_{\bx}(\tau) = F^{-1}_{Y \mid \bX = \bx}(\tau), \qquad \P(Y > y \mid \bX = \bx).
+  \label{eq:targets}
+\end{equation}
+For a warning system the interesting levels are extreme, for example $\tau = 0.999$ or a storm as large as
+March 1989 ($-\SI{589}{nT}$). Ordinary quantile regression~\cite{koenker1978} cannot reach these levels. At
+$\tau = 0.999$ we expect only about a dozen days above the quantile in all our data, and above the largest
+observed storm (\SI{\MaxY}{nT}) there are no data at all. A model that only interpolates the data cannot
+predict a value it has never seen. We therefore need a model for the shape of the tail, and extreme value
+theory gives us one.
+
+\subsection{A parametric model for the tail}\label{sec:method-gpd}
+
+Pick a high, but not extreme, probability level $\tau_0$, so that the threshold $u = Q(\tau_0)$ still has many
+observations above it. The Balkema--de~Haan--Pickands theorem~\cite{balkema1974, pickands1975} says that for almost
+any distribution met in practice, the excesses over a high enough threshold follow a generalised Pareto
+distribution (GPD):
+\begin{equation}
+  \P(Y - u > z \mid Y > u) \approx \Bigl(1 + \xi\,\frac{z}{\sigma}\Bigr)_+^{-1/\xi}, \qquad z \ge 0,
+  \label{eq:gpd}
+\end{equation}
+with scale $\sigma > 0$ and shape $\xi$. The shape sets how heavy the tail is: $\xi > 0$ is a heavy, power-law
+tail, $\xi = 0$ (read as the limit $e^{-z/\sigma}$) an exponential tail, and $\xi < 0$ a tail with an upper
+end point~\cite{coles2001}.
+
+EQRN~\cite{pasche2024} lets the threshold and both GPD parameters depend on the covariates: $u(\bx) =
+Q_{\bx}(\tau_0)$, $\sigma(\bx)$ and $\xi(\bx)$. Multiplying \eqref{eq:gpd} by $\P(Y > u(\bx) \mid \bx) =
+1 - \tau_0$ and solving for the level (\cref{sec:app-derivation}) gives both targets in \eqref{eq:targets}:
+\begin{align}
+  \P(Y > y \mid \bx) &\approx (1 - \tau_0)\Bigl(1 + \tl{\xi(\bx)}\,
+    \frac{y - \thr{Q_{\bx}(\tau_0)}}{\tl{\sigma(\bx)}}\Bigr)_+^{-1/\xi(\bx)},
+    && y > Q_{\bx}(\tau_0), \label{eq:prob}\\[0.3em]
+  Q_{\bx}(\tau) &= \thr{Q_{\bx}(\tau_0)} + \tl{\frac{\sigma(\bx)}{\xi(\bx)}
+    \Bigl[\Bigl(\frac{1 - \tau_0}{1 - \tau}\Bigr)^{\xi(\bx)} - 1\Bigr]},
+    && \tau > \tau_0 . \label{eq:quant}
+\end{align}
+These formulas work for any level, also for levels far beyond the data. They split the problem into two parts
+(colours as in \cref{fig:training}). The \textbf{threshold part} (blue) is a moderately high quantile, where there
+is plenty of data, so any standard quantile model works. The \textbf{tail part} (orange) needs the two GPD
+parameters as functions of $\bx$, learned from the few points above the threshold. EQRN uses a neural network
+for this part.
+
+\subsection{Training EQRN}\label{sec:method-eqrn}
+
+\Cref{fig:training} shows the training in six steps. We follow Algorithm~1 of~\cite{pasche2024}.
+
+\begin{figure}[ht]
+  \centering
+  \input{../docs/presentation/figures/training_diagram.tex}
+  \caption{How EQRN is trained. Blue: the threshold model (steps 1--3). Orange: the tail model (steps 4--5).
+    Green: prediction (step 6). The scatter plots are schematic.}
+  \label{fig:training}
+\end{figure}
+
+\begin{enumerate}[label=\textbf{\arabic*.}, leftmargin=*, itemsep=2pt]
+  \item \textbf{Pick a level $\tau_0$.} The days above $Q_{\bx}(\tau_0)$ form the tail. A higher $\tau_0$ makes
+    the GPD approximation better but leaves fewer days to fit it. We use $\tau_0 = 0.8$ as in the paper, so about
+    20\% of the training days are in the tail. $\tau_0$ is not tuned on the validation loss, because each $\tau_0$
+    gives a different set of exceedances and the losses cannot be compared.
+  \item \textbf{Fit the threshold.} Fit a quantile regression at level $\tau_0$ on \emph{all} training days, by
+    minimising the pinball loss $\rho_\tau(r) = r\,(\tau - \mathds{1}\{r < 0\})$:
+    \begin{equation}
+      \hat q = \argmin_{q}\ \sum_{t} \rho_{\tau_0}\bigl(y_t - q(\bx_t)\bigr), \qquad
+      \hat Q_{\bx}(\tau_0) = \hat q(\bx).
+      \label{eq:pinball}
+    \end{equation}
+    Any model works here, for example a linear model, gradient boosting or a quantile network. The fitted values
+    on the training days must be \emph{out of sample} (cross-fitting over folds), otherwise the threshold sits
+    too close to the data and the tail looks too light.
+  \item \textbf{Split on the threshold.} Keep only the days above their threshold and compute the exceedances
+    \begin{equation}
+      z_t = y_t - \hat Q_{\bx_t}(\tau_0) > 0, \qquad t \in \mathcal I = \bigl\{t : y_t > \hat Q_{\bx_t}(\tau_0)\bigr\}.
+    \end{equation}
+  \item \textbf{Assume a GPD tail.} By \eqref{eq:gpd}, each exceedance is approximately
+    $z_t \mid \bx_t \sim \mathrm{GPD}\bigl(\sigma(\bx_t), \xi(\bx_t)\bigr)$.
+  \item \textbf{Train the network.} A small feed-forward network $g_{\mathcal W}$ takes $\bx_t$ and the
+    threshold $\hat Q_{\bx_t}(\tau_0)$ as input and outputs $\sigma$ and $\xi$. The threshold is an extra input
+    because it was learned from all days, also the 80\% that step~5 does not see. The weights $\mathcal W$
+    minimise the GPD negative log-likelihood over the exceedances:
+    \begin{equation}
+      \hat{\mathcal W} = \argmin_{\mathcal W} \sum_{t \in \mathcal I}
+      \Bigl[\log\sigma_t + \Bigl(1 + \frac{1}{\xi_t}\Bigr)\log\Bigl(1 + \xi_t\,\frac{z_t}{\sigma_t}\Bigr)\Bigr],
+      \qquad (\sigma_t, \xi_t) = g_{\mathcal W}\bigl(\bx_t, \hat Q_{\bx_t}(\tau_0)\bigr).
+      \label{eq:gpdloss}
+    \end{equation}
+    In practice the network outputs a reparametrised scale and a bounded shape, which makes training stable
+    (\cref{sec:app-loss}).
+  \item \textbf{Predict.} For a new day, plug $\hat Q_{\bx}(\tau_0)$, $\hat\sigma(\bx)$ and $\hat\xi(\bx)$ into
+    \eqref{eq:prob} and \eqref{eq:quant}. One trained model gives every level $\tau > \tau_0$ and every
+    exceedance probability, without refitting.
+\end{enumerate}
+
+\paragraph{Hyperparameters and model selection.} There are two sets of choices. For the threshold part: which
+quantile model, and its settings. For the tail part: the number of layers and units, the learning rate and the
+weight decay. We train with Adam and early stopping. The true extreme quantiles are unknown and the pinball loss
+at $\tau = 0.999$ has almost no data, so we compare models by the GPD loss \eqref{eq:gpdloss} on the validation
+years, as recommended in~\cite{pasche2024}. The test years are used once, at the end.
+
+\subsection{Extension to time series with an LSTM}\label{sec:method-lstm}
+
+The model above treats each day on its own. But storms last several days, consecutive days depend on each other,
+and it matters whether a storm is growing or fading. We therefore extend EQRN to time series, as in Section~3.2
+and Algorithm~2 of~\cite{pasche2024}. Instead of today's covariates only, both models read a window of the last
+$s$ days,
+\begin{equation}
+  \tilde\bx_t = \bigl(\bx_{t-s+1}, \dots, \bx_t\bigr),
+\end{equation}
+with $s = 10$ in the paper. Since $x_1$ is the storm strength of each day, the past values of the target are
+part of the window. A sequence calls for a recurrent network, and we use a long short-term memory (LSTM)
+network~\cite{hochreiter1997}. It reads the window one day at a time and keeps a hidden state that summarises
+the days read so far. A dense layer maps the last hidden state to the outputs. The two steps become:
+\begin{itemize}[itemsep=2pt]
+  \item \textbf{Step 1:} an LSTM quantile network for $\hat Q_{\tilde\bx_t}(\tau_0)$, trained with the pinball
+    loss \eqref{eq:pinball}.
+  \item \textbf{Step 2:} an LSTM EQRN for $\sigma(\tilde\bx_t)$ and $\xi(\tilde\bx_t)$, trained with the GPD loss
+    \eqref{eq:gpdloss}. Each day $j$ in the window enters as $\bigl(\bx_j, \hat Q_{\tilde\bx_j}(\tau_0)\bigr)$.
+\end{itemize}
+Prediction is unchanged: \eqref{eq:prob} and \eqref{eq:quant} with $\bx$ replaced by $\tilde\bx_t$. The validation
+set must be a later block of time and not a random subset, because neighbouring days are similar and would leak
+information. The new hyperparameters are the window length $s$, the number of hidden units and the number of
+LSTM layers.

@@ -7,3 +7,55 @@ Cutting at 2015 instead (train 1995--2014, validation 2015--2019, same test set)
 Validation then shrinks to \AltValDays{} days from the end of cycle 24, with \AltValStorms{} intense-storm days
 instead of \ValStorms{}. Since EQRN is tuned on the upper tail of the validation set, we prefer more storms there.
 Training loses no day above 200\,nT, as all 24 are before 2009.
+
+\subsection{From the GPD tail to probabilities and quantiles}\label{sec:app-derivation}
+
+We drop the covariates for readability. Everything holds pointwise in $\bx$, with $u = Q_{\bx}(\tau_0)$,
+$\sigma = \sigma(\bx)$ and $\xi = \xi(\bx)$.
+
+\paragraph{Exceedance probability.} For a level $y > u$, split at the threshold:
+\[
+  \P(Y > y) = \P(Y > u)\,\P(Y > y \mid Y > u) = \P(Y > u)\,\P(Y - u > y - u \mid Y > u).
+\]
+The threshold is the $\tau_0$-quantile, so $\P(Y > u) = 1 - \tau_0$. Using the GPD \eqref{eq:gpd} with $z = y - u$,
+\[
+  \P(Y > y) \approx (1 - \tau_0)\Bigl(1 + \xi\,\frac{y - u}{\sigma}\Bigr)_+^{-1/\xi}, \qquad y > u,
+\]
+which is \eqref{eq:prob}.
+
+\paragraph{Quantile.} Set $\P(Y > y) = 1 - \tau$ for some $\tau > \tau_0$ and solve for $y = Q(\tau)$:
+\begin{align*}
+  \frac{1 - \tau}{1 - \tau_0} &= \Bigl(1 + \xi\,\frac{y - u}{\sigma}\Bigr)^{-1/\xi}
+    && \big|\ \text{power } {-\xi}\\
+  \Bigl(\frac{1 - \tau_0}{1 - \tau}\Bigr)^{\xi} &= 1 + \xi\,\frac{y - u}{\sigma}
+    && \big|\ {-1},\ \cdot\,\sigma/\xi\\
+  Q(\tau) &= u + \frac{\sigma}{\xi}\Bigl[\Bigl(\frac{1 - \tau_0}{1 - \tau}\Bigr)^{\xi} - 1\Bigr],
+\end{align*}
+which is \eqref{eq:quant}. For $\xi \to 0$ both formulas have the exponential limits
+$\P(Y > y) \approx (1 - \tau_0)\,e^{-(y - u)/\sigma}$ and $Q(\tau) = u + \sigma\log\bigl((1 - \tau_0)/(1 - \tau)\bigr)$.
+
+\subsection{The GPD loss in practice}\label{sec:app-loss}
+
+\paragraph{Orthogonal reparametrisation.} The estimates of $\sigma$ and $\xi$ are strongly correlated: a larger
+$\xi$ with a smaller $\sigma$ fits the data almost as well. Gradient descent on \eqref{eq:gpdloss} is then slow and
+unstable. Following~\cite{pasche2024}, the network outputs
+\[
+  \nu(\bx) = \sigma(\bx)\bigl(\xi(\bx) + 1\bigr) \quad\text{instead of}\quad \sigma(\bx).
+\]
+For $\xi > -0.5$ this makes the Fisher information of $(\nu, \xi)$ diagonal, so the two parameters no longer
+interfere during training. Substituting $\sigma = \nu/(\xi + 1)$ into \eqref{eq:gpdloss} gives the loss for one
+exceedance
+\[
+  \ell(z; \nu, \xi) = \Bigl(1 + \frac{1}{\xi}\Bigr)\log\Bigl(1 + \xi\,\frac{(\xi + 1)\,z}{\nu}\Bigr)
+    + \log\nu - \log(\xi + 1).
+\]
+
+\paragraph{Output activations.} The last layer gives two unconstrained numbers $a_1, a_2$. They are mapped to
+valid parameters by
+\[
+  \nu = \exp(a_1) > 0, \qquad \xi = 0.6\tanh(a_2) + 0.1 \in (-0.5,\, 0.7).
+\]
+The bound on $\xi$ covers almost all real tails, keeps $\xi > -0.5$, and avoids absurd shapes in the first
+epochs. At prediction time $\hat\sigma = \hat\nu/(\hat\xi + 1)$ goes into \eqref{eq:prob} and \eqref{eq:quant}.
+The paper also allows a constant shape, where $\xi$ only depends on a bias term. This is a simpler model with less
+variance, and we treat it as one more hyperparameter.
