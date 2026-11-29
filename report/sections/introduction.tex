@@ -1,9 +1,7 @@
 \section{Introduction}\label{sec:introduction}
 
-The damage from geomagnetic storms comes from the few largest ones~\cite{gonzalez1994}. In March 1989 a storm
-collapsed the Hydro-Qu\'ebec power grid in 90 seconds and left six million people without power for nine
-hours~\cite{boteler2019}. In February 2022 a moderate storm destroyed 38 newly launched Starlink
-satellites~\cite{dang2022}. The solar wind that drives a storm is measured only 30--60 minutes before it hits Earth.
+The damage from geomagnetic storms comes from the few largest ones~\cite{gonzalez1994}, such as the March 1989
+storm that caused a blackout of the Hydro-Qu\'ebec power grid. The solar wind that drives a storm is measured only 30--60 minutes before it hits Earth.
 This project aims at a warning \textbf{one day} ahead.
 
 \subsection{The physical setup}\label{sec:setup}
@@ -16,7 +14,7 @@ OMNI2 data set contains these measurements~\cite{king2005}. They give our covari
 \textbf{(3)} If the field points south ($B_z<0$), it connects with Earth's field and energy enters.
 \textbf{(4)} The energy feeds the ring current around Earth.
 \textbf{(5)} The ring current weakens the magnetic field at the ground. Four magnetometers near the equator measure
-this drop every hour as the Dst index~\cite{sugiura1964,nose2015}. Our target is tomorrow's peak storm strength
+this drop every hour as the Dst index. Our target is tomorrow's peak storm strength
 $Y_t$, predicted from today's covariates $\bx_t$ (\cref{sec:data}).
 
 \begin{figure}[t]
@@ -32,9 +30,9 @@ $Y_t$, predicted from today's covariates $\bx_t$ (\cref{sec:data}).
 Strong storms are rare (\cref{fig:dst}). Of \NumDays{} days, only \NumAboveQNineNineNine{} lie above the $0.999$
 quantile of \QNineNineNineY\,nT. The largest day has $Y_t = \MaxY$\,nT, and the March 1989 storm (589\,nT) lies beyond all our data.
 A model trained with squared error predicts the mean, which the quiet days dominate. Quantile
-regression~\cite{koenker1978} needs data above the quantile, so it fails at $\tau = 0.999$ and says nothing beyond
+regression needs data above the quantile, so it fails at $\tau = 0.999$ and says nothing beyond
 \MaxY\,nT. To go further we must assume a shape for the tail. Extreme value theory gives one: above a high
-threshold, the excesses follow a generalized Pareto distribution (GPD)~\cite{balkema1974,pickands1975,coles2001}.
+threshold, the excesses follow a generalized Pareto distribution (GPD)~\cite{coles2001}.
 
 \subsection{Research question}\label{sec:question}
 

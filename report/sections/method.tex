@@ -12,7 +12,7 @@ regression has no data (\cref{sec:extremes-problem}). We therefore model the sha
 \subsection{A parametric model for the tail}\label{sec:method-gpd}
 
 Pick a high, but not extreme, probability level $\tau_0$, so that the threshold $u = Q(\tau_0)$ still has many
-observations above it. The Balkema--de~Haan--Pickands theorem~\cite{balkema1974, pickands1975} says that for almost
+observations above it. The Balkema--de~Haan--Pickands theorem~\cite{coles2001} says that for almost
 any distribution met in practice, the excesses over a high enough threshold follow a generalised Pareto
 distribution (GPD):
 \begin{equation}
@@ -27,17 +27,17 @@ EQRN~\cite{pasche2024} lets the threshold and both GPD parameters depend on the 
 Q_{\bx}(\tau_0)$, $\sigma(\bx)$ and $\xi(\bx)$. Multiplying \eqref{eq:gpd} by $\P(Y > u(\bx) \mid \bx) =
 1 - \tau_0$ and solving for the level (\cref{sec:app-derivation}) gives both targets in \eqref{eq:targets}:
 \begin{align}
-  \P(Y > y \mid \bx) &\approx (1 - \tau_0)\Bigl(1 + \tl{\xi(\bx)}\,
-    \frac{y - \thr{Q_{\bx}(\tau_0)}}{\tl{\sigma(\bx)}}\Bigr)_+^{-1/\xi(\bx)},
+  \P(Y > y \mid \bx) &\approx (1 - \tau_0)\Bigl(1 + \xi(\bx)\,
+    \frac{y - Q_{\bx}(\tau_0)}{\sigma(\bx)}\Bigr)_+^{-1/\xi(\bx)},
     && y > Q_{\bx}(\tau_0), \label{eq:prob}\\[0.3em]
-  Q_{\bx}(\tau) &= \thr{Q_{\bx}(\tau_0)} + \tl{\frac{\sigma(\bx)}{\xi(\bx)}
-    \Bigl[\Bigl(\frac{1 - \tau_0}{1 - \tau}\Bigr)^{\xi(\bx)} - 1\Bigr]},
+  Q_{\bx}(\tau) &= Q_{\bx}(\tau_0) + \frac{\sigma(\bx)}{\xi(\bx)}
+    \Bigl[\Bigl(\frac{1 - \tau_0}{1 - \tau}\Bigr)^{\xi(\bx)} - 1\Bigr],
     && \tau > \tau_0 . \label{eq:quant}
 \end{align}
-These formulas work for any level, also for levels far beyond the data. They split the problem into two parts
-(colours as in \cref{fig:training}). The \textbf{threshold part} (blue) is a moderately high quantile, where there
-is plenty of data, so any standard quantile model works. The \textbf{tail part} (orange) needs the two GPD
-parameters as functions of $\bx$, learned from the few points above the threshold. EQRN uses a neural network
+These formulas work for any level, also for levels far beyond the data. They split the problem into two parts.
+The \textbf{threshold part} $Q_{\bx}(\tau_0)$ is a moderately high quantile, where there is plenty of data, so any
+standard quantile model works. The \textbf{tail part} $\sigma(\bx), \xi(\bx)$ needs the two GPD parameters as
+functions of $\bx$, learned from the few points above the threshold. EQRN uses a neural network
 for this part.
 
 \subsection{Training EQRN}\label{sec:method-eqrn}
@@ -107,7 +107,7 @@ $s$ days,
 \end{equation}
 with $s = 10$ in the paper. Since $x_1$ is the storm strength of each day, the past values of the target are
 part of the window. A sequence calls for a recurrent network, and we use a long short-term memory (LSTM)
-network~\cite{hochreiter1997}. It reads the window one day at a time and keeps a hidden state that summarises
+network. It reads the window one day at a time and keeps a hidden state that summarises
 the days read so far. A dense layer maps the last hidden state to the outputs. The two steps become:
 \begin{itemize}[itemsep=2pt]
   \item \textbf{Step 1:} an LSTM quantile network for $\hat Q_{\tilde\bx_t}(\tau_0)$, trained with the pinball

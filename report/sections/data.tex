@@ -7,7 +7,7 @@ We use the hourly OMNI2 data set from NASA's Space Physics Data Facility~\cite{k
 solar-wind record is almost complete. OMNI2 puts the solar wind measured at L1, time-shifted to Earth, and the Dst
 index on one hourly time axis (\cref{sec:setup}). From the solar wind we use the north--south component $B_z$ of the
 interplanetary magnetic field (IMF), the field strength $|B|$ and the speed $V$. The Dst index comes from the World
-Data Center in Kyoto~\cite{nose2015}. On quiet days it lies between about $-20$ and $+10$\,nT. In a storm it drops within hours and recovers
+Data Center in Kyoto. On quiet days it lies between about $-20$ and $+10$\,nT. In a storm it drops within hours and recovers
 over a few days, and a storm below $-100$\,nT is called intense~\cite{gonzalez1994}. The latest Dst values are
 provisional and may still be revised slightly. OMNI2 also has the daily sunspot number, which we only use to show the
 solar cycle.
@@ -37,7 +37,7 @@ quantile \QNinetyNineY{}\,nT and the maximum \MaxY{}\,nT (\MaxYDate{}). Only \Nu
     $x_4$ & hours with $B_z < -5$\,nT & duration of the driving \\
     $x_5$ & maximum $|B|$ & IMF strength \\
     $x_6$ & maximum $V$ & fast wind, e.g.\ coronal mass ejections \\
-    $x_7$ & maximum $V B_s$, $B_s = \max(-B_z, 0)$ & energy input~\cite{burton1975} \\
+    $x_7$ & maximum $V B_s$, $B_s = \max(-B_z, 0)$ & energy input \\
     \bottomrule
   \end{tabular}
   \caption{Covariates, computed from the hourly data of day $t$.}
