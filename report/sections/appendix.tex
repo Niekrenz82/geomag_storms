@@ -59,3 +59,27 @@ The bound on $\xi$ covers almost all real tails, keeps $\xi > -0.5$, and avoids 
 epochs. At prediction time $\hat\sigma = \hat\nu/(\hat\xi + 1)$ goes into \eqref{eq:prob} and \eqref{eq:quant}.
 The paper also allows a constant shape, where $\xi$ only depends on a bias term. This is a simpler model with less
 variance, and we treat it as one more hyperparameter.
+
+\subsection{Model settings}\label{sec:app-models}
+
+All networks are one-layer LSTMs followed by a dense layer, trained with Adam (learning rate $10^{-3}$) and early
+stopping on 2006--2008, with seed 1. Settings marked \enquote{chosen} were picked by the loss on 2006--2008.
+\begin{itemize}[itemsep=2pt]
+  \item \textbf{Threshold LSTM:} 16 hidden units, batch size 256, pinball loss at $\tau_0 = 0.8$ on the scaled
+    target.
+  \item \textbf{Tail LSTM:} 8 hidden units (chosen from 4 and 8), batch size 64, weight decay $10^{-5}$, trained on
+    the exceedances only. The scale is $\nu = s_z\,\mathrm{softplus}(a_1)$ with $s_z$ the standard deviation of the
+    training exceedances, instead of $\exp(a_1)$ (\cref{sec:app-loss}).
+  \item \textbf{Quantile regression forest:} 500 trees, a third of the 49 inputs tried at each split, at least 20
+    days per leaf (chosen from 5, 10, 20, 50).
+  \item \textbf{Direct LSTM:} 32 hidden units (chosen from 8, 16, 32), batch size 256, mean pinball loss over the
+    six levels.
+\end{itemize}
+
+\begin{table}[ht]
+  \centering
+  \small
+  \input{tables/results_tau.tex}
+  \caption{Validation 2009--2019, by level $\tau$. A calibrated model has an exceedance rate of $1 - \tau$.}
+  \label{tab:results-tau}
+\end{table}

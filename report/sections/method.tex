@@ -118,3 +118,58 @@ the days read so far. A dense layer maps the last hidden state to the outputs. T
 Prediction is unchanged: \eqref{eq:prob} and \eqref{eq:quant} with $\bx$ replaced by $\tilde\bx_t$. We keep the time
 split of \cref{sec:data}. The new hyperparameters are the window length $s$, the number of hidden units and the number of
 LSTM layers.
+
+\subsection{Models compared}\label{sec:method-models}
+
+All models read the same windows of $s = 7$ days of the covariates $x_1, \dots, x_7$, standardised with the training
+means and standard deviations, and predict the same six levels $\tau = 0.8$, 0.9, 0.95, 0.99, 0.995 and 0.999.
+The models are fitted on 1995--2005. The last three training years, 2006--2008, are held back for early stopping and
+for the few settings we tune. The validation years are only used to score the models.
+
+\begin{description}[itemsep=2pt, leftmargin=1em, font=\normalfont\bfseries]
+  \item[Constant baseline.] The empirical quantiles of $Y$ over the training years, the same on every day.
+  \item[LSTM + LSTM tail.] EQRN for time series (\cref{sec:method-lstm}): an LSTM for the threshold at
+    $\tau_0 = 0.8$, a second LSTM for $\sigma$ and $\xi$, and \eqref{eq:quant} for the higher levels.
+  \item[QRF + LSTM tail.] The same tail network, but the threshold comes from a quantile regression
+    forest~\cite{meinshausen2006}. This is a random forest that keeps all training targets in its leaves.
+    $\hat Q_{\bx}(\tau_0)$ is the $\tau_0$-quantile of the targets in the leaves that $\bx$ falls into. The window is
+    flattened into $7 \times 7 = 49$ inputs. On the training days the forest predicts out of bag, with only the trees
+    that did not see that day.
+  \item[LSTM + LSTM tail, feedback.] As LSTM + LSTM tail, but each day in the window also carries the model's own
+    forecast from the day before: the threshold, the 0.99-quantile, and the surprise, how far the observed storm
+    strength landed above or below that threshold. The model is trained twice: first without these inputs to produce
+    the forecasts, then with them.
+  \item[Direct LSTM (no GPD).] No extreme value theory. One LSTM outputs all six quantiles at once and is trained
+    on all days with the sum of the pinball losses \eqref{eq:pinball} at the six levels. Each quantile is the one
+    below it plus a positive increment, so the quantiles never cross.
+\end{description}
+
+\noindent Compared with \cref{sec:method-eqrn}, we simplify two things: the tail network does not get the
+threshold as an input, and the LSTM thresholds on the training days are in-sample instead of cross-fitted. The
+settings of each model are in \cref{sec:app-models}.
+
+\subsection{Evaluation}\label{sec:method-eval}
+
+The true conditional quantiles are unknown, so we score each predicted quantile $q = \hat Q(\tau)$ against the
+observed $y$ with the pinball loss \eqref{eq:pinball}:
+\begin{equation}
+  \rho_\tau(y - q) =
+  \begin{cases}
+    \tau\,(y - q), & y > q \quad \text{(forecast too low)},\\
+    (1 - \tau)\,(q - y), & y \le q \quad \text{(forecast too high)}.
+  \end{cases}
+\end{equation}
+At $\tau = 0.99$, a forecast that is 10\,nT too low costs 9.9 and one that is 10\,nT too high costs 0.1. The
+expected loss is smallest at the true quantile, so a lower mean loss over the validation days means better
+quantiles. We average the loss over the moderate levels 0.8, 0.9, 0.95 (\emph{overall}) and over the extreme
+levels 0.99, 0.995, 0.999 (\emph{extremes}), and compare each model with the constant baseline through
+\begin{equation}
+  \text{skill} = 1 - \frac{L_{\text{model}}}{L_{\text{constant}}},
+\end{equation}
+which is 0 for no improvement and grows towards 1 as the loss goes to zero. We use the pinball loss and not the GPD
+loss \eqref{eq:gpdloss}, because the direct LSTM has no GPD to score.
+
+Two checks complement the loss. The \emph{exceedance rate}, the share of days with $y > \hat Q(\tau)$, should be
+close to $1 - \tau$. And we count the intense-storm days ($Y > 100$\,nT) that lie above the predicted
+0.99-quantile, the \emph{storms missed}. At $\tau = 0.999$ only a handful of validation days are expected above the
+quantile, so that level is weak evidence.

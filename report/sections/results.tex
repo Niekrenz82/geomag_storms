@@ -1,3 +1,40 @@
 \section{Results}\label{sec:results}
-% TODO: tables from report/tables/ via \input{tables/...}, figures from report/figures/.
 
+\Cref{tab:results} compares the models (\cref{sec:method-models}) on the \EvalDays{} validation days that all of
+them predict, with \EvalStorms{} intense-storm days. The losses and exceedance rates for each level are in
+\cref{tab:results-tau}.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \input{tables/results.tex}
+  \caption{Validation 2009--2019. Overall: mean pinball loss at $\tau = 0.8, 0.9, 0.95$. Extremes: at
+    $\tau = 0.99, 0.995, 0.999$. Skill: reduction in loss relative to the constant baseline. Storms missed:
+    intense-storm days above the predicted 0.99-quantile. Lower loss is better.}
+  \label{tab:results}
+\end{table}
+
+\paragraph{All models beat the constant baseline.} The skill is \SkillOverallRfLstm--\SkillOverallLstmLstm\% overall
+and \SkillExtremesFeedback--\SkillExtremesLstmLstm\% at the extremes. LSTM + LSTM tail has the lowest loss in both.
+
+\paragraph{The GPD tail helps at the extremes.} Overall, the direct LSTM is close to the EQRN models. At the
+extremes both models with a GPD tail are better (\SkillExtremesLstmLstm\% and \SkillExtremesRfLstm\% against
+\SkillExtremesDirect\%). This is where the direct LSTM has too few training days above its quantiles.
+
+\paragraph{The forest threshold is too high.} Only \ExceedThresholdRfLstm\% of the validation days lie above the
+forest threshold instead of 20\%, against \ExceedThresholdLstmLstm\% for the LSTM. This costs it at the moderate
+levels, but its tail is as good as the best model's.
+
+\paragraph{Yesterday's forecast does not help.} The feedback model is slightly worse, most of all at the extremes.
+Yesterday's forecast is computed from days that are already in the window, so it adds little new information.
+
+\paragraph{Intense storms are rarely anticipated.} The best model misses \StormsMissedLstmLstm{} of the
+\EvalStorms{} intense-storm days, and the constant baseline only \StormsMissedConst{}. The conditional quantiles are
+low on quiet days, so a storm that starts without a sign in the solar wind of the days before is missed. The
+constant baseline is high on every day, and pays for it with a much larger loss on all other days.
+
+\paragraph{Most quantiles are too high.} Almost all exceedance rates are below $1 - \tau$
+(\cref{tab:results-tau}). Part of this is the weak cycle 24 in the validation years (\cref{sec:data}); the constant
+baseline, fitted on the stronger cycle 23, is even more conservative. Each model was trained once, with one random
+seed, so differences of a few hundredths of a nT, such as between the two tail models, are within the variation
+between seeds.
