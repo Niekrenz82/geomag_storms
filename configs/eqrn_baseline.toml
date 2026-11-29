@@ -1,8 +1,8 @@
 # Example experiment config. Training scripts read one of these with tomllib and copy it into results/<run>/.
 # Values are starting points from the paper, to be tuned on the validation years.
 
-[split]
-val_start = "2015-01-01"
+[split]               # one solar cycle per part, cuts at the minima (see geomag.data.split_by_time)
+val_start = "2009-01-01"
 test_start = "2020-01-01"
 
 [threshold]           # step 1: quantile model for Q_x(tau0)

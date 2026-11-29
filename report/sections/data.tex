@@ -1,12 +1,87 @@
 \section{Data}\label{sec:data}
-% TODO: OMNI2 data, Dst, the target Y_t, covariates x1..x7, cleaning, train/validation/test split.
 
-We use the hourly OMNI2 data~\cite{king2005} from \FirstYear{} to \LastYear{}, which gives \NumDays{} usable days
-(\NumTrainDays{} for training, \NumValDays{} for validation and \NumTestDays{} for testing), see \cref{fig:dst}.
+\subsection{Source}
+
+We use the hourly OMNI2 data set from NASA's Space Physics Data Facility~\cite{king2005}
+(\url{https://spdf.gsfc.nasa.gov/pub/data/omni/low_res_omni/}) for the years \FirstYear{} to \LastYear{}, when the
+solar-wind record is almost complete. OMNI2 puts two kinds of data on one hourly time axis. The solar wind is measured
+by spacecraft near the L1 point, about 1.5 million km towards the Sun, and time-shifted to Earth~\cite{king2005}.
+From it we use the north--south component $B_z$ of the interplanetary magnetic field (IMF), the field strength $|B|$
+and the solar-wind speed $V$. The \emph{Dst index}~\cite{nose2015} from the World Data Center in Kyoto is the
+hourly disturbance of the horizontal magnetic field at four low-latitude observatories, and measures the ring current
+around Earth. On quiet days it lies between about $-20$ and $+10$\,nT. In a storm it drops within hours and recovers
+over a few days, and a storm below $-100$\,nT is called intense~\cite{gonzalez1994}. The latest Dst values are
+provisional and may still be revised slightly. OMNI2 also has the daily sunspot number, which we only use to show the
+solar cycle.
+
+\subsection{Target and covariates}
+
+We predict \emph{tomorrow's peak storm strength}
+\begin{equation}
+  Y_t = -\min_{h \in \text{day } t+1} \mathrm{Dst}(h) \quad \text{(nT)},
+\end{equation}
+with the sign flipped so that large means strong, from seven summaries $\bx_t$ of day $t$ (\cref{tab:covariates}).
+We keep a day if day $t$ and day $t+1$ have all 24 Dst values and day $t$ has at least 12 hours of solar-wind data,
+and do not impute anything. This leaves \NumDays{} days. $Y_t$ is very skewed: the median is \MedianY{}\,nT, the 99\%
+quantile \QNinetyNineY{}\,nT and the maximum \MaxY{}\,nT (\MaxYDate{}). Only \NumStorms{} days have an intense storm
+($Y_t > 100$\,nT).
+
+\begin{table}[ht]
+  \centering
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    & Covariate (day $t$) & Role \\
+    \midrule
+    $x_1$ & $-\min \mathrm{Dst}$ (today's storm strength) & storms last more than a day \\
+    $x_2$ & Dst at 23 UT & ring current at the start of tomorrow \\
+    $x_3$ & minimum $B_z$ & southward IMF ($B_z < 0$) drives storms \\
+    $x_4$ & hours with $B_z < -5$\,nT & duration of the driving \\
+    $x_5$ & maximum $|B|$ & IMF strength \\
+    $x_6$ & maximum $V$ & fast wind, e.g.\ coronal mass ejections \\
+    $x_7$ & maximum $V B_s$, $B_s = \max(-B_z, 0)$ & energy input~\cite{burton1975} \\
+    \bottomrule
+  \end{tabular}
+  \caption{Covariates, computed from the hourly data of day $t$.}
+  \label{tab:covariates}
+\end{table}
+
+\subsection{Solar cycle and data split}
+
+Solar activity follows a cycle of about eleven years (\cref{fig:dst}). Intense storms cluster around solar maximum
+and in the declining phase, and the years near minimum are almost quiet. The cycles also differ in strength: the
+smoothed sunspot number peaked at \SunPeakA{} in \SunMaxA{} (cycle 23), \SunPeakB{} in \SunMaxB{} (cycle 24) and
+\SunPeakC{} in \SunMaxC{} (cycle 25).
 
 \begin{figure}[ht]
   \centering
   \includegraphics[width=\textwidth]{fig_dst.pdf}
-  \caption{Hourly Dst index with the train, validation and test periods.}
+  \caption{Top: monthly sunspot number and its 13-month mean. Bottom: hourly Dst; the dotted line marks intense
+    storms (Dst $< -100$\,nT). The dashed lines split the data at the solar minima of December 2008 and December
+    2019.}
   \label{fig:dst}
 \end{figure}
+
+We split by time and never at random. Storms last several days, so a random split would put nearly identical days
+in training and test, and would let the model see the future. The oldest years are for training, the validation
+years for early stopping and every model choice, and the newest years are the test set, used once at the end.
+
+Because the cycle is long, where we cut matters. A part that covers only one phase has a very different share of
+storm days than the others, and its score then says more about the phase than about the model. A cut at 2015, for
+example, leaves only the quiet end of cycle 24 for validation, with \AltValStorms{} intense-storm days
+(\cref{app:split}). We therefore cut at the two solar minima, so each part holds one cycle (\cref{tab:split}). The
+days around a minimum are quiet, so no storm is split across two parts.
+
+\begin{table}[ht]
+  \centering
+  \small
+  \input{tables/split.tex}
+  \caption{The split. $Y>100$ and $Y>200$ count days with peak storm strength above 100 and 200\,nT.}
+  \label{tab:split}
+\end{table}
+
+The price is a smaller training set of \NumTrainDays{} days, although it is the strongest cycle and has most of the
+extreme storms. Cycle 24 was weak, so validation has \ValStorms{} intense-storm days but only one above 200\,nT, and
+the far tail can only be checked on the test set. Cycle 25 is still running, but the test set already contains the
+two largest storms since 2004 (May and October 2024). The model does not need the cycle as an input: today's solar
+wind and Dst already show how active the Sun is.
