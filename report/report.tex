@@ -76,6 +76,10 @@
 \definecolor{ink}{HTML}{23373B}
 \definecolor{softgrey}{HTML}{6B6A66}
 
+% Colour-marked parts of the EQRN formulas (as in the slides): threshold part (blue) and tail part (orange)
+\newcommand{\thr}[1]{{\setlength{\fboxsep}{1.5pt}\colorbox{accblue!14}{$\displaystyle #1$}}}
+\newcommand{\tl}[1]{{\setlength{\fboxsep}{1.5pt}\colorbox{accorange!16}{$\displaystyle #1$}}}
+
 % Numbers computed from the data (generated, see scripts/make_figures.py)
 \input{numbers.tex}
 
