@@ -50,3 +50,5 @@ docs/presentation/figures/*.png
 .claude/skills/
 # Personal Claude Code settings
 .claude/settings.local.json
+# Git worktrees created by `claude -w`
+.claude/worktrees/
