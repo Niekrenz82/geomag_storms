@@ -1,0 +1,19 @@
+# Example experiment config. Training scripts read one of these with tomllib and copy it into results/<run>/.
+# Values are starting points from the paper, to be tuned on the validation years.
+
+[split]
+val_start = "2015-01-01"
+test_start = "2020-01-01"
+
+[threshold]           # step 1: quantile model for Q_x(tau0)
+tau0 = 0.8
+model = "gbm"         # candidates: "linear", "gbm", "qrn"
+
+[eqrn]                # step 2: network for sigma(x), xi(x)
+hidden = [5, 3]
+learning_rate = 1e-3
+weight_decay = 1e-6
+batch_size = 256
+max_epochs = 1000
+patience = 50
+seed = 1

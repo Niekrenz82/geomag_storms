@@ -13,6 +13,10 @@ wheels/
 # Raw OMNI data (88 MB): download again, see README
 data/omni/*.dat
 
+# Pipeline outputs (datasets, checkpoints, predictions, logs): rebuild with scripts/
+results/
+.pytest_cache/
+
 # LaTeX build artifacts (keep the .tex source and the final PDF)
 *.aux
 *.log
