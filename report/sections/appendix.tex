@@ -1,3 +1,9 @@
 \section{Additional derivations and results}\label{sec:appendix}
-% TODO
 
+\subsection{An alternative split}\label{app:split}
+
+Cutting at 2015 instead (train 1995--2014, validation 2015--2019, same test set) gives a larger training set,
+\AltTrainDays{} instead of \NumTrainDays{} days and \AltTrainStorms{} instead of \TrainStorms{} intense-storm days.
+Validation then shrinks to \AltValDays{} days from the end of cycle 24, with \AltValStorms{} intense-storm days
+instead of \ValStorms{}. Since EQRN is tuned on the upper tail of the validation set, we prefer more storms there.
+Training loses no day above 200\,nT, as all 24 are before 2009.

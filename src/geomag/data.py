@@ -53,8 +53,12 @@ def make_daily(hourly):
     return daily[usable].drop(columns=["n_dst", "n_sw"])
 
 
-def split_by_time(daily, val_start="2015-01-01", test_start="2020-01-01"):
-    """Train / validation / test split by date (no shuffling, so no future information leaks into training)."""
+def split_by_time(daily, val_start="2009-01-01", test_start="2020-01-01"):
+    """Train / validation / test split by date (no shuffling, so no future information leaks into training).
+
+    The cuts sit at the solar minima of Dec 2008 and Dec 2019, so each part holds one solar cycle:
+    train = cycle 23 (plus the end of cycle 22), validation = cycle 24, test = cycle 25 (so far).
+    """
     train = daily.loc[daily.index < val_start]
     val = daily.loc[(daily.index >= val_start) & (daily.index < test_start)]
     test = daily.loc[daily.index >= test_start]
