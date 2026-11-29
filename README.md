@@ -52,3 +52,5 @@ for y in $(seq 1995 2026); do
   curl -sO --output-dir data/omni https://spdf.gsfc.nasa.gov/pub/data/omni/low_res_omni/omni2_$y.dat
 done
 ```
+
+<!-- worktree test: edited on branch report -->
