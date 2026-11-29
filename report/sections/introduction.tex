@@ -16,9 +16,8 @@ OMNI2 data set contains these measurements~\cite{king2005}. They give our covari
 \textbf{(3)} If the field points south ($B_z<0$), it connects with Earth's field and energy enters.
 \textbf{(4)} The energy feeds the ring current around Earth.
 \textbf{(5)} The ring current weakens the magnetic field at the ground. Four magnetometers near the equator measure
-this drop every hour as the Dst index~\cite{sugiura1964,nose2015}. Our target is tomorrow's peak storm strength,
-$Y_t = \max_{h \in \text{day } t+1} \bigl(-\mathrm{Dst}(h)\bigr)$ in nT, predicted from the covariates $\bx_t$ of
-today (\cref{sec:data}).
+this drop every hour as the Dst index~\cite{sugiura1964,nose2015}. Our target is tomorrow's peak storm strength
+$Y_t$, predicted from today's covariates $\bx_t$ (\cref{sec:data}).
 
 \begin{figure}[t]
   \centering
@@ -30,21 +29,12 @@ today (\cref{sec:data}).
 
 \subsection{The problem with extremes}\label{sec:extremes-problem}
 
-% Hard-coded from docs/presentation/make_figures.py (q_0.999 of Y and the days above it).
-Strong storms are rare (\cref{fig:histogram}). Of \NumDays{} days, only 12 lie above the $0.999$ quantile of
-295\,nT. The largest day has $Y_t = \MaxY$\,nT, and the March 1989 storm (589\,nT) lies beyond all our data.
+Strong storms are rare (\cref{fig:dst}). Of \NumDays{} days, only \NumAboveQNineNineNine{} lie above the $0.999$
+quantile of \QNineNineNineY\,nT. The largest day has $Y_t = \MaxY$\,nT, and the March 1989 storm (589\,nT) lies beyond all our data.
 A model trained with squared error predicts the mean, which the quiet days dominate. Quantile
 regression~\cite{koenker1978} needs data above the quantile, so it fails at $\tau = 0.999$ and says nothing beyond
 \MaxY\,nT. To go further we must assume a shape for the tail. Extreme value theory gives one: above a high
 threshold, the excesses follow a generalized Pareto distribution (GPD)~\cite{balkema1974,pickands1975,coles2001}.
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=0.55\textwidth]{../docs/presentation/figures/fig_histogram_tail.pdf}
-  \caption{Tomorrow's storm strength $Y_t$ for all days (log scale). Beyond the largest day (dashed) there is no
-    data. A tail model is needed there; the orange line is only a sketch.}
-  \label{fig:histogram}
-\end{figure}
 
 \subsection{Research question}\label{sec:question}
 

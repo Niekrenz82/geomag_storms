@@ -6,12 +6,8 @@ Two quantities describe it: the conditional quantile and the conditional exceeda
   Q_{\bx}(\tau) = F^{-1}_{Y \mid \bX = \bx}(\tau), \qquad \P(Y > y \mid \bX = \bx).
   \label{eq:targets}
 \end{equation}
-For a warning system the interesting levels are extreme, for example $\tau = 0.999$ or a storm as large as
-March 1989 ($-\SI{589}{nT}$). Ordinary quantile regression~\cite{koenker1978} cannot reach these levels. At
-$\tau = 0.999$ we expect only about a dozen days above the quantile in all our data, and above the largest
-observed storm (\SI{\MaxY}{nT}) there are no data at all. A model that only interpolates the data cannot
-predict a value it has never seen. We therefore need a model for the shape of the tail, and extreme value
-theory gives us one.
+The interesting levels are extreme, such as $\tau = 0.999$ or the \SI{589}{nT} of March 1989, where quantile
+regression has no data (\cref{sec:extremes-problem}). We therefore model the shape of the tail.
 
 \subsection{A parametric model for the tail}\label{sec:method-gpd}
 
@@ -119,7 +115,6 @@ the days read so far. A dense layer maps the last hidden state to the outputs. T
   \item \textbf{Step 2:} an LSTM EQRN for $\sigma(\tilde\bx_t)$ and $\xi(\tilde\bx_t)$, trained with the GPD loss
     \eqref{eq:gpdloss}. Each day $j$ in the window enters as $\bigl(\bx_j, \hat Q_{\tilde\bx_j}(\tau_0)\bigr)$.
 \end{itemize}
-Prediction is unchanged: \eqref{eq:prob} and \eqref{eq:quant} with $\bx$ replaced by $\tilde\bx_t$. The validation
-set must be a later block of time and not a random subset, because neighbouring days are similar and would leak
-information. The new hyperparameters are the window length $s$, the number of hidden units and the number of
+Prediction is unchanged: \eqref{eq:prob} and \eqref{eq:quant} with $\bx$ replaced by $\tilde\bx_t$. We keep the time
+split of \cref{sec:data}. The new hyperparameters are the window length $s$, the number of hidden units and the number of
 LSTM layers.

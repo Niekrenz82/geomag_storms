@@ -88,6 +88,7 @@ numbers.update({
     "TestStorms": f"{(test[TARGET] > STORM).sum()}",
     "NumStorms": f"{(y > STORM).sum()}",
     "MedianY": f"{y.median():.0f}", "QNinetyNineY": f"{y.quantile(0.99):.0f}",
+    "QNineNineNineY": f"{y.quantile(0.999):.0f}", "NumAboveQNineNineNine": f"{(y > y.quantile(0.999)).sum()}",
     "SunMaxA": f"{smooth[:'2006'].idxmax():%B %Y}", "SunMaxB": f"{smooth['2006':'2018'].idxmax():%B %Y}",
     "SunMaxC": f"{smooth['2018':].idxmax():%B %Y}",
     "SunPeakA": f"{smooth[:'2006'].max():.0f}", "SunPeakB": f"{smooth['2006':'2018'].max():.0f}",
