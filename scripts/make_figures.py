@@ -7,6 +7,7 @@ Writes report/figures/*.pdf, report/tables/*.tex and report/numbers.tex.
 
 import matplotlib
 matplotlib.use("Agg")  # file output only, no window
+import matplotlib.dates
 import matplotlib.pyplot as plt
 import pandas as pd
 
@@ -122,6 +123,27 @@ if models:
                         f"SkillExtremes{s}": f"{100 * r['extremes skill']:.0f}",
                         f"StormsMissed{s}": f"{int(r['storms missed'])}",
                         f"ExceedThreshold{s}": f"{100 * r['exceed 0.8']:.0f}"})
+
+    # Figure: observed storm strength and the predicted 0.99-quantile in one active validation year
+    if "eqrn_lstm" in models:
+        best = models["eqrn_lstm"]
+        day = best.index + pd.Timedelta(days=1)       # Y_t is the peak of day t+1
+        obs = pd.Series(y_val, index=day)["2015"]
+        q_best = pd.Series(best["q0.99"].to_numpy(), index=day)["2015"]
+        q_const = models["constant"]["q0.99"].iloc[0]
+        missed = obs[(obs > METRIC_STORM) & (obs > q_best)]
+        fig, ax = plt.subplots(figsize=(TEXTWIDTH, 2.4))
+        ax.plot(obs.index, obs, color=GREY, linewidth=0.7, label="observed $Y$")
+        ax.plot(q_best.index, q_best, color=BLUE, linewidth=1.2, label="LSTM + LSTM tail, $\\hat Q(0.99)$")
+        ax.axhline(q_const, color=ORANGE, linewidth=1.6, zorder=2.5, label="constant baseline, $\\hat Q(0.99)$")
+        ax.axhline(METRIC_STORM, color=GREY, linestyle=":", linewidth=0.8)
+        ax.scatter(missed.index, missed, color="black", marker="x", s=20, zorder=3, label="intense storm missed")
+        ax.set(ylabel="storm strength (nT)", xlim=(obs.index.min(), obs.index.max()), ylim=(0, None))
+        ax.xaxis.set_major_locator(matplotlib.dates.MonthLocator())
+        ax.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%b"))
+        ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), fontsize=7, ncol=2)
+        fig.tight_layout()
+        save(fig, FIG_DIR / "fig_forecast.pdf")
 else:
     print("no results/experiments yet: skipping the model comparison tables")
 

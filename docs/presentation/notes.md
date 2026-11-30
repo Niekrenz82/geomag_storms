@@ -56,9 +56,6 @@ why we need this and the models
 
  Please here show derivate from GPD tail, to surival probalilty, pleae include suffiecient steps. Also how to expand to regression.
 
-
-
-
 ## Notes
 
 - In order to predict well on extreme quantiles, a method should rely on asymptotic results from extreme

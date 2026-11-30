@@ -6,4 +6,4 @@ Only add references that are relevant, keep them minimal, always check if a refe
 
 ## Structure
 
-Please keep the report minimal and easy to read. This is for a smaller project. So anythin complicated and non necesarry for understanding the project should end up in an appendix.
+Please keep the report minimal and easy to read. This is for a smaller project. So anythin complicated and non necesarry for understanding the project should end up in an appendix. Make it sound like a human wrote it, keep is short and concrete.

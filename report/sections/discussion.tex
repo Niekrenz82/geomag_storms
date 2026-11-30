@@ -1,3 +1,18 @@
 \section{Discussion}\label{sec:discussion}
-% TODO
 
+The main limit is the amount of data. The models are trained on a single solar cycle, with \NumTrainDays{} days
+and \TrainStorms{} intense-storm days, and the tail network only sees the roughly 20\% of those days that lie above
+the threshold. The validation years contain only one day above 200\,nT, so the far tail, and with it the
+$0.999$ level, cannot really be checked. With one random seed per model, small differences between the models
+are not meaningful.
+
+The extremes are also hard by nature. Beyond the largest observed day (\MaxY\,nT) the forecast rests on the
+assumption that the tail follows a GPD~\cite{coles2001}, and our data cannot test it, for example at the
+589\,nT of March 1989. The pinball loss at high levels is driven by a handful of days. And many storms give no
+sign the day before: a CME takes 1--4 days to reach Earth, but L1 only sees it 30--60 minutes before it arrives
+(\cref{sec:setup}), so today's solar wind often looks quiet.
+
+This is why the constant baseline misses fewer storms (\StormsMissedConst{} against \StormsMissedLstmLstm{}). Its
+0.99-quantile is the same high value on every day, so it is a permanent warning: it catches more
+storm days, but it pays for this with a much larger loss on the thousands of quiet days and says nothing about
+\emph{when} a storm comes. The models give sharp, day-specific forecasts, at the cost of missing some storm onsets.

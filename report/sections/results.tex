@@ -1,3 +1,4 @@
+\clearpage
 \section{Results}\label{sec:results}
 
 \Cref{tab:results} compares the models (\cref{sec:method-models}) on the \EvalDays{} validation days that all of
@@ -14,27 +15,32 @@ them predict, with \EvalStorms{} intense-storm days. The losses and exceedance r
   \label{tab:results}
 \end{table}
 
-\paragraph{All models beat the constant baseline.} The skill is \SkillOverallRfLstm--\SkillOverallLstmLstm\% overall
-and \SkillExtremesFeedback--\SkillExtremesLstmLstm\% at the extremes. LSTM + LSTM tail has the lowest loss in both.
+All models beat the constant baseline, with a skill of \SkillOverallRfLstm--\SkillOverallLstmLstm\% overall and
+\SkillExtremesFeedback--\SkillExtremesLstmLstm\% at the extremes. LSTM + LSTM tail has the lowest loss in both.
+Overall, the direct LSTM is close to the EQRN models, but at the extremes the two models with a GPD tail are
+better (\SkillExtremesLstmLstm\% and \SkillExtremesRfLstm\% against \SkillExtremesDirect\%). This is where the
+direct LSTM has too few training days above its quantiles.
 
-\paragraph{The GPD tail helps at the extremes.} Overall, the direct LSTM is close to the EQRN models. At the
-extremes both models with a GPD tail are better (\SkillExtremesLstmLstm\% and \SkillExtremesRfLstm\% against
-\SkillExtremesDirect\%). This is where the direct LSTM has too few training days above its quantiles.
+The forest threshold is too high: only \ExceedThresholdRfLstm\% of the validation days lie above it instead of
+20\%, against \ExceedThresholdLstmLstm\% for the LSTM. This costs it at the moderate levels, but its tail is as
+good as the best model's. Adding yesterday's forecast (feedback) makes the model slightly worse, most of all at the
+extremes, since that forecast is computed from days that are already in the window.
 
-\paragraph{The forest threshold is too high.} Only \ExceedThresholdRfLstm\% of the validation days lie above the
-forest threshold instead of 20\%, against \ExceedThresholdLstmLstm\% for the LSTM. This costs it at the moderate
-levels, but its tail is as good as the best model's.
+Intense storms are rarely anticipated. The best model misses \StormsMissedLstmLstm{} of the \EvalStorms{}
+intense-storm days, the constant baseline only \StormsMissedConst{}. \Cref{fig:forecast} shows why: the predicted
+quantile is low on quiet days and only rises after a storm has started, while the constant baseline is high on
+every day.
 
-\paragraph{Yesterday's forecast does not help.} The feedback model is slightly worse, most of all at the extremes.
-Yesterday's forecast is computed from days that are already in the window, so it adds little new information.
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{fig_forecast.pdf}
+  \caption{Observed storm strength and the predicted 0.99-quantile in 2015, the most active validation year. The
+    dotted line marks intense storms ($Y > 100$\,nT); crosses are intense-storm days above the quantile of the
+    best model.}
+  \label{fig:forecast}
+\end{figure}
 
-\paragraph{Intense storms are rarely anticipated.} The best model misses \StormsMissedLstmLstm{} of the
-\EvalStorms{} intense-storm days, and the constant baseline only \StormsMissedConst{}. The conditional quantiles are
-low on quiet days, so a storm that starts without a sign in the solar wind of the days before is missed. The
-constant baseline is high on every day, and pays for it with a much larger loss on all other days.
-
-\paragraph{Most quantiles are too high.} Almost all exceedance rates are below $1 - \tau$
-(\cref{tab:results-tau}). Part of this is the weak cycle 24 in the validation years (\cref{sec:data}); the constant
-baseline, fitted on the stronger cycle 23, is even more conservative. Each model was trained once, with one random
-seed, so differences of a few hundredths of a nT, such as between the two tail models, are within the variation
-between seeds.
+Most quantiles are too high: almost all exceedance rates are below $1 - \tau$ (\cref{tab:results-tau}). Part of
+this is the weak cycle 24 in the validation years (\cref{sec:data}); the constant baseline, fitted on the stronger
+cycle 23, is even more conservative. Each model was trained once, with one random seed, so differences of a few
+hundredths of a nT, such as between the two tail models, are within the variation between seeds.
